@@ -45,8 +45,12 @@ class TurnReporter implements EnergyReporter {
 		if (this.#ref === ref) this.#ref = undefined;
 	}
 
-	/** Adds `turn` to the session's totals; a failure is reported and leaves the stream the caller's. */
+	/**
+	 * Adds `turn` to the session's totals; a failure is reported and leaves the stream the caller's. A stream that
+	 * carried no Neuralwatt comment (an error answer, a request aborted before the comments) records nothing.
+	 */
 	record(turn: TurnEnergy): void {
+		if (turn.energy === null && turn.cost === null) return;
 		const record = this.#ref?.record;
 		if (record === undefined) return;
 		const values = {
