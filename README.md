@@ -7,8 +7,10 @@ use them through pi-ai's openai-completions API. Each streamed request's Neuralw
 (`: energy`) and billed cost (`: cost`), which the session's worker records on its session; the account's quota comes
 from GET /v1/quota.
 
-`NOTES.md` describes the core's contract for the page: what `contract.ts` exports, the session energy and quota remotes,
-and how the composer footer reads them.
+`NOTES.md` describes what the core and the page are: what `contract.ts` exports, the session energy and quota remotes,
+the composer footer's energy and quota line (`energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer`
+slot, drawn in the row below the composer's field) and the provider's page (its API-key make form, its status line and
+its Settings part in `provider-parts.tsx`).
 
 ## Develop
 
