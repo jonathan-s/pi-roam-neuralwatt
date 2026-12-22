@@ -1,0 +1,332 @@
+// The Neuralwatt server facet on Pi Roam's real server (`testServer`): a person's finished sign-in (an API key typed
+// into the kind's sign-in flow) makes the model provider; holding it shows it signed in with its live catalog
+// (GET /v1/models, stubbed at `globalThis.fetch`), a request's auth carries the stored key, Manage refreshes the
+// catalog and changes the prompt cache settings, and the stored model definitions are pi-ai's definitions of the chat
+// models. A session's energy is recorded by its worker's tick (the server here) and read back, refused to others; the
+// quota is fetched while held and at `refreshQuota`. Every other fetch fails: nothing here reaches Neuralwatt's API.
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	until,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { flowOf } from "@earendil-works/pi-roam/v1/auth";
+import { DEFAULT_PROMPT_CACHE, type ModelInfo, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
+import {
+	ids,
+	type PagePerson,
+	person,
+	type TestServer,
+	testServer,
+	thingsStore,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import {
+	NeuralwattProvider,
+	NeuralwattQuota,
+	type NeuralwattQuotaState,
+	NeuralwattSessionEnergy,
+	type SessionEnergy,
+} from "../contract.ts";
+import { NeuralwattStore } from "../store.server.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+/** This test's session id (no session is made: only its energy object is held). */
+const SESSION = ids.session("s1");
+
+/** GET /v1/models as Neuralwatt answers it: one chat model and one classifier (left out of the chat list). */
+const MODELS = [
+	{
+		id: "glm-5.2",
+		metadata: {
+			display_name: "GLM 5.2",
+			pricing: { input_per_million: 0.6, output_per_million: 2.2, cached_input_per_million: 0.1 },
+			capabilities: { vision: true, reasoning: true, task: "chat", reasoning_effort: true },
+			limits: { max_context_length: 200_000, max_output_tokens: 32_000 },
+			reasoning: { supported_efforts: ["low", "medium", "high"], accepted_efforts: ["none", "low", "high"] },
+		},
+	},
+	{ id: "mammoth-1", metadata: { display_name: "Mammoth 1", capabilities: { task: "decision" } } },
+];
+
+/** GET /v1/quota as Neuralwatt answers it. */
+const QUOTA = {
+	balance: { credits_remaining_usd: 12.5 },
+	subscription: {
+		plan: "pro",
+		status: "active",
+		kwh_included: 50,
+		kwh_used: 12.5,
+		kwh_remaining: 37.5,
+		in_overage: false,
+	},
+	key: {
+		name: "laptop",
+		allowance: { limit_usd: 10, period: "month", spent_usd: 2.5, remaining_usd: 7.5, blocked: false },
+	},
+};
+
+type Stub = {
+	readonly calls: { url: string; auth: string | null }[];
+	models: unknown;
+	quota: unknown;
+};
+
+let t: TestServer;
+let ann: PagePerson;
+let pi: WorkspaceId;
+let stub: Stub;
+let realFetch: typeof globalThis.fetch;
+
+beforeEach(async () => {
+	realFetch = globalThis.fetch;
+	stub = { calls: [], models: MODELS, quota: QUOTA };
+	// Neuralwatt's API only, in this process (the test server runs here): any other fetch fails the case.
+	globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+		const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+		if (!url.startsWith("https://api.neuralwatt.com/v1/")) throw new Error(`unexpected fetch: ${url}`);
+		stub.calls.push({ url, auth: headers.get("authorization") });
+		const body = url.endsWith("/models") ? stub.models : url.endsWith("/quota") ? stub.quota : undefined;
+		if (body === undefined) return new Response("not found", { status: 404 });
+		return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+	}) as typeof globalThis.fetch;
+	t = await testServer({ plugins: [ROOT] }, context);
+	ann = await person(t, { name: "Ann" }, context);
+	pi = (await thingsStore(t.host, context)).pi;
+});
+
+afterEach(async () => {
+	globalThis.fetch = realFetch;
+	try {
+		await t?.close(context);
+	} finally {
+		// The server reported no failure in the background (the catalog's or the quota's refresh).
+		assert.deepEqual(t?.errors ?? [], []);
+	}
+});
+
+/** Runs `fn` as trusted server code (the server's own root: every tick a thing has). */
+function asServer<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+	return t.host.root(fn, context);
+}
+
+/** Runs `fn` as `who` over a link signed in as them (what their page does). */
+async function as<T>(who: PiRoamPrincipal, fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+	const client = await t.client(who, context);
+	return client.root(fn, context);
+}
+
+/** Ann signs in with the kind's flow, typing `key`, and makes a Neuralwatt model provider with that finished sign-in. */
+async function makeProvider(key = "nw-test-key"): Promise<ReturnType<typeof ids.thing>> {
+	const attempt = await asServer(async (ctx) => {
+		const signIns = await ctx.get(CredentialSignIns, { person: ann.person });
+		const started = await signIns.start({ flow: flowOf(NeuralwattProvider), method: "api_key" }, ctx);
+		const asked = await until(
+			signIns.attempt,
+			(now) => now?.status === "working" && now.prompt !== null,
+			within("the API key prompt", ctx),
+		);
+		if (asked?.status !== "working" || asked.prompt === null) throw new Error("the sign-in asked nothing");
+		assert.equal(asked.prompt.type, "secret");
+		await signIns.answer({ prompt: asked.prompt.prompt, value: key }, ctx);
+		await until(
+			signIns.attempt,
+			(now) => now?.attempt === started && now.status === "done",
+			within("the finished sign-in", ctx),
+		);
+		return started;
+	});
+	const things = await thingsStore(t.host, context);
+	return things.make(
+		{
+			kind: NeuralwattProvider.name,
+			name: "Neuralwatt",
+			workspace: pi,
+			input: { attempt },
+			by: { kind: "person", person: ann.person },
+		},
+		context,
+	);
+}
+
+it("signs in with an API key: the provider lists its live catalog, authorizes with the key and refreshes its models", async () => {
+	const provider = await makeProvider();
+	await as(ann, async (ctx) => {
+		const ref = await ctx.get(NeuralwattProvider.contract, { workspace: pi, thing: provider });
+		const info = await until(ref.info, (now) => now.status === "signedIn", within("the provider's info", ctx));
+		assert.equal(info.providerType, "neuralwatt");
+		assert.equal(info.providerName, "Neuralwatt");
+		assert.equal(info.method, "api_key");
+		assert.deepEqual(info.catalog, { kind: "listed" });
+		// Its prompt cache settings are pi's defaults.
+		assert.deepEqual(ref.promptCache.value, DEFAULT_PROMPT_CACHE);
+		// Manage: refresh the models now.
+		await ref.refreshModels!({}, ctx);
+		await until(ref.modelsRefreshedAt, (at) => at.kind === "refreshed", within("the refresh's time", ctx));
+		const list = await until(ref.models, (models) => models.rows.length > 0, within("the provider's models", ctx));
+		const rows: readonly ModelInfo[] = list.rows;
+		assert.deepEqual(
+			rows.map((row) => [row.model, row.name, row.reasoning, row.contextWindow]),
+			[["glm-5.2", "GLM 5.2", true, 200_000]],
+		);
+		assert.deepEqual(rows[0]?.cost, { input: 0.6, output: 2.2, cacheRead: 0.1, cacheWrite: 0 });
+		// Manage: change the prompt cache settings (only what is named).
+		assert.deepEqual(await ref.setPromptCache!({ retention: "long" }, ctx), { retention: "long", warm: true });
+		assert.deepEqual(ref.promptCache.value, { retention: "long", warm: true });
+		// A reader (not its Admin) sees the login and the models, and no Manage.
+		const reader = await person(t, { name: "Ben", in: [pi], role: "viewer" }, context);
+		await as(reader, async (ctx) => {
+			const held = await ctx.get(NeuralwattProvider.contract, { workspace: pi, thing: provider });
+			assert.equal(held.info.value.status, "signedIn");
+			assert.equal(held.refreshModels, undefined);
+			assert.equal(held.setPromptCache, undefined);
+			assert.equal(held.authorize, undefined);
+		});
+	});
+	// The catalog was fetched with the stored key.
+	assert.ok(stub.calls.some((call) => call.url.endsWith("/models") && call.auth === "Bearer nw-test-key"));
+	// The request's auth (Use: the server's root holds every tick) carries the key, and no address of its own.
+	const auth = await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattProvider.contract, { workspace: pi, thing: provider });
+		return ref.authorize!({}, ctx);
+	});
+	assert.equal(auth.auth.apiKey, "nw-test-key");
+	assert.equal(auth.auth.baseUrl, undefined);
+	// The model's definition (what `ModelDefinitions` serves a session's worker) is pi-ai's definition of the chat model.
+	const definition = await asServer((ctx) =>
+		ctx.get(NeuralwattStore, {}).then((store) =>
+			// A thing of our kind is its provider's id in the store's schema.
+			store.definition({ provider: provider as unknown as ProviderId, model: ids.model("glm-5.2") }, ctx),
+		),
+	);
+	assert.deepEqual(definition, {
+		id: "glm-5.2",
+		name: "GLM 5.2",
+		api: "openai-completions",
+		provider: "neuralwatt",
+		baseUrl: "https://api.neuralwatt.com/v1",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0.6, output: 2.2, cacheRead: 0.1, cacheWrite: 0 },
+		contextWindow: 200_000,
+		maxTokens: 32_000,
+		thinkingLevelMap: {
+			off: "none",
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: null,
+			max: null,
+		},
+		compat: { supportsReasoningEffort: true },
+	});
+});
+
+it("records a session's energy and billed cost, read back with the totals, refused to a person not in the session", async () => {
+	const totals = await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
+		const first = await ref.record!(
+			{ energyJoules: 20.44, costUsd: 0.000028, cacheSavingsUsd: 0.000015, carbonGCo2eq: 0.00027 },
+			ctx,
+		);
+		const second = await ref.record!(
+			{ energyJoules: 1000, costUsd: 0.24, cacheSavingsUsd: 0.01, carbonGCo2eq: 0.5 },
+			ctx,
+		);
+		return { first, second };
+	});
+	assert.deepEqual(totals.first, {
+		energyJoules: 20.44,
+		costUsd: 0.000028,
+		cacheSavingsUsd: 0.000015,
+		carbonGCo2eq: 0.00027,
+		turns: 1,
+		lastAt: totals.first.lastAt,
+	});
+	const read: SessionEnergy = totals.second;
+	assert.equal(read.turns, 2);
+	assert.ok(Math.abs(read.costUsd - 0.240028) < 1e-9);
+	assert.ok(Math.abs(read.energyJoules - 1020.44) < 1e-9);
+	// Read back live from a fresh hold.
+	const shown = await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
+		await until(ref.turns, (value) => value === 2, within("the session's turns", ctx));
+		return ref.costUsd.value;
+	});
+	assert.equal(shown, totals.second.costUsd);
+	// A person not in the session holds nothing.
+	await assert.rejects(as(ann, async (ctx) => ctx.get(NeuralwattSessionEnergy, { session: SESSION })));
+	// A worker of another session records nothing.
+	await assert.rejects(
+		t.host.root(
+			async (ctx) => {
+				const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
+				await ref.record!({ energyJoules: 1, costUsd: 1, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+			},
+			context,
+			{ principal: { kind: "worker", session: ids.session("s2") } },
+		),
+	);
+});
+
+it("reads the account's quota while held and at refreshQuota, at most every two minutes", async () => {
+	await makeProvider();
+	await as(ann, async (ctx) => {
+		const ref = await ctx.get(NeuralwattQuota, {});
+		const subscription = await until(ref.subscription, (value) => value !== null, within("the subscription", ctx));
+		const allowance = await until(ref.allowance, (value) => value !== null, within("the allowance", ctx));
+		const state: NeuralwattQuotaState = {
+			available: ref.available.value,
+			ok: ref.ok.value,
+			fetchedAt: ref.fetchedAt.value,
+			subscription,
+			creditsRemainingUsd: await until(ref.creditsRemainingUsd, (value) => value > 0, within("the credits", ctx)),
+			allowance,
+		};
+		assert.equal(state.available, true);
+		assert.equal(state.ok, true);
+		assert.ok(state.fetchedAt > 0);
+		assert.deepEqual(state.subscription, {
+			plan: "pro",
+			status: "active",
+			kwhIncluded: 50,
+			kwhUsed: 12.5,
+			kwhRemaining: 37.5,
+			inOverage: false,
+		});
+		assert.equal(state.creditsRemainingUsd, 12.5);
+		assert.deepEqual(state.allowance, {
+			name: "laptop",
+			limitUsd: 10,
+			spentUsd: 2.5,
+			remainingUsd: 7.5,
+			period: "month",
+			blocked: false,
+		});
+		// `refreshQuota` within two minutes of the fetch sends nothing.
+		const before = stub.calls.filter((call) => call.url.endsWith("/quota")).length;
+		await ref.refreshQuota!({}, ctx);
+		assert.equal(stub.calls.filter((call) => call.url.endsWith("/quota")).length, before);
+	});
+	assert.ok(stub.calls.some((call) => call.url.endsWith("/quota") && call.auth === "Bearer nw-test-key"));
+});
+
+it("shows no quota before a Neuralwatt provider is signed in", async () => {
+	await as(ann, async (ctx) => {
+		const ref = await ctx.get(NeuralwattQuota, {});
+		await until(ref.fetchedAt, () => true, within("the quota's first answer", ctx));
+		assert.equal(ref.available.value, false);
+		assert.equal(ref.ok.value, false);
+		assert.equal(ref.creditsRemainingUsd.value, 0);
+	});
+	assert.equal(stub.calls.filter((call) => call.url.endsWith("/quota")).length, 0, "no quota request without a key");
+});

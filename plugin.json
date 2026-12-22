@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "meridian.neuralwatt",
+	"version": "0.1.0",
+	"title": "Neuralwatt",
+	"description": "Neuralwatt models for Pi Roam: model sync, energy and billed cost per response, quota in the composer footer"
+}
