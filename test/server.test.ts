@@ -6,7 +6,10 @@
 // quota is fetched while held and at `refreshQuota`. Every other fetch fails: nothing here reaches Neuralwatt's API.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, it } from "node:test";
+import { cp, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -17,6 +20,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { flowOf } from "@earendil-works/pi-roam/v1/auth";
 import { DEFAULT_PROMPT_CACHE, type ModelInfo, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
 import {
 	ids,
@@ -37,6 +42,36 @@ import {
 import { NeuralwattStore } from "../store.server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+/**
+ * A copy of this repository outside it, its `node_modules` symlinked: `testServer` loads the plugins under test from a
+ * root of their own, and Pi Roam's built-in plugins live inside this repository's `node_modules`, which would be inside
+ * the plugin's folder (plugins never lie inside one another).
+ */
+async function copyOfRepo(): Promise<string> {
+	const dir = await mkdtemp(join(tmpdir(), "neuralwatt-plugin-"));
+	try {
+		for (const entry of await readdir(ROOT)) {
+			if (entry === "node_modules" || entry === ".git") continue;
+			await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
+		}
+		await symlink(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+	} catch (error) {
+		await rm(dir, { recursive: true, force: true });
+		throw error;
+	}
+	return dir;
+}
+
+let pluginRoot: string;
+
+before(async () => {
+	pluginRoot = await copyOfRepo();
+});
+
+after(async () => {
+	await rm(pluginRoot, { recursive: true, force: true });
+});
 
 /** This test's session id (no session is made: only its energy object is held). */
 const SESSION = ids.session("s1");
@@ -98,7 +133,7 @@ beforeEach(async () => {
 		if (body === undefined) return new Response("not found", { status: 404 });
 		return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 	}) as typeof globalThis.fetch;
-	t = await testServer({ plugins: [ROOT] }, context);
+	t = await testServer({ plugins: [pluginRoot] }, context);
 	ann = await person(t, { name: "Ann" }, context);
 	pi = (await thingsStore(t.host, context)).pi;
 });
@@ -126,6 +161,11 @@ async function as<T>(who: PiRoamPrincipal, fn: (ctx: Ctx<PiRoamPrincipal>) => Pr
 
 /** Ann signs in with the kind's flow, typing `key`, and makes a Neuralwatt model provider with that finished sign-in. */
 async function makeProvider(key = "nw-test-key"): Promise<ReturnType<typeof ids.thing>> {
+	// Pi's file vault (a `one` thing, seeded when its kind registers) holds the key: wait until it is there.
+	await asServer(async (ctx) => {
+		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
+		await until(vault, (id) => id !== "", within("the file vault", ctx));
+	});
 	const attempt = await asServer(async (ctx) => {
 		const signIns = await ctx.get(CredentialSignIns, { person: ann.person });
 		const started = await signIns.start({ flow: flowOf(NeuralwattProvider), method: "api_key" }, ctx);
@@ -256,13 +296,24 @@ it("records a session's energy and billed cost, read back with the totals, refus
 	assert.equal(read.turns, 2);
 	assert.ok(Math.abs(read.costUsd - 0.240028) < 1e-9);
 	assert.ok(Math.abs(read.energyJoules - 1020.44) < 1e-9);
+	// The session's own worker records on it too (the tick its worker holds).
+	const own = await t.host.root(
+		async (ctx) => {
+			const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
+			return ref.record!({ energyJoules: 0.5, costUsd: 0.0002, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+		},
+		context,
+		{ principal: { kind: "worker", session: SESSION } },
+	);
+	assert.equal(own.turns, 3);
+	assert.ok(Math.abs(own.energyJoules - 1020.94) < 1e-9);
 	// Read back live from a fresh hold.
 	const shown = await asServer(async (ctx) => {
 		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
-		await until(ref.turns, (value) => value === 2, within("the session's turns", ctx));
+		await until(ref.turns, (value) => value === 3, within("the session's turns", ctx));
 		return ref.costUsd.value;
 	});
-	assert.equal(shown, totals.second.costUsd);
+	assert.equal(shown, own.costUsd);
 	// A person not in the session holds nothing.
 	await assert.rejects(as(ann, async (ctx) => ctx.get(NeuralwattSessionEnergy, { session: SESSION })));
 	// A worker of another session records nothing.

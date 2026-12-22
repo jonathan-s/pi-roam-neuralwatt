@@ -30,8 +30,11 @@ import {
 import { type TurnEnergy, withEnergyFetch } from "./energy-stream.ts";
 import { neuralwattPlugin } from "./plugin.ts";
 
+/** Where `neuralwattProvider` hands each finished request's energy and billed cost (the worker's `TurnReporter`). */
+export type EnergyReporter = { record(turn: TurnEnergy): void };
+
 /** Records each finished request's energy and billed cost on the session's totals, while the worker holds them. */
-class TurnReporter {
+class TurnReporter implements EnergyReporter {
 	#ref: Reference<typeof NeuralwattSessionEnergy> | undefined;
 
 	attach(ref: Reference<typeof NeuralwattSessionEnergy>): void {
@@ -63,7 +66,7 @@ class TurnReporter {
  * response and reports its energy and billed cost to `reporter`. It lists no models and resolves no auth of its own:
  * the held model provider gives both (the model provider's definitions and `authorize`).
  */
-export function neuralwattProvider(reporter: TurnReporter): Provider {
+export function neuralwattProvider(reporter: EnergyReporter): Provider {
 	const streams: ProviderStreams = openAICompletionsApi();
 	const withEnergy = (options: StreamOptions | undefined): StreamOptions => ({
 		...options,
