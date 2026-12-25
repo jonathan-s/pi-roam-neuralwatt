@@ -21,7 +21,6 @@
 	"type": "module",
 	"files": [
 		"src",
-		"docs",
 		"plugin.json",
 		"README.md",
 		"CHANGELOG.md"
