@@ -38,6 +38,7 @@ import {
 	setPromptCache,
 } from "@earendil-works/pi-roam/v1/server/providers";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { recordOf } from "./catalog.ts";
 import {
 	API_KEY_METHOD,
@@ -304,6 +305,11 @@ function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 
 export default defineFacet((host, self) => {
 	serveNeuralwattStore(host);
+	// A session removed for good takes its energy row.
+	self.contribute(SessionRemoved, async (session, ctx) => {
+		const store = await ctx.get(NeuralwattStore, {});
+		await store.forget({ session }, ctx);
+	});
 	serveNeuralwattModels(host);
 	serveEnergy(host);
 	serveQuota(host);

@@ -139,8 +139,8 @@ const TurnArgs = obj({
  * and the remotes admit them).
  */
 export const NeuralwattStore = neuralwattPlugin.local("store", {
-	// 4: the quota is keyed by its provider; version 3's holders are refused.
-	version: 4,
+	// 5: a removed session's energy row can be forgotten; version 4's holders are refused.
+	version: 5,
 	params: {},
 	members: {
 		/** Provider `provider`'s row (`one`) and every provider's row (`all`, by provider id). */
@@ -165,6 +165,8 @@ export const NeuralwattStore = neuralwattPlugin.local("store", {
 		record: method(TurnArgs, SessionEnergy),
 		/** Provider `provider`'s quota (GET /v1/quota with its key), `null` when it has no key. */
 		quota: method(obj({ provider: ProviderId }), union([nul(), NeuralwattQuotaData])),
+		/** Deletes session `session`'s energy row (its session is gone). Safe to repeat. */
+		forget: method(obj({ session: SessionId })),
 	},
 });
 
@@ -445,6 +447,11 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 					};
 				}, ctx),
 			quota: ({ provider }, ctx) => quotaOf(provider, ctx),
+			forget: ({ session }, ctx) =>
+				self.tx((tx) => {
+					tx.delete(energyTable, { session });
+					return null;
+				}, ctx),
 		};
 	});
 }

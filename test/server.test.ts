@@ -15,6 +15,7 @@ import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
+	sessionOf,
 	until,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
@@ -23,6 +24,7 @@ import { DEFAULT_PROMPT_CACHE, type ModelInfo, type ProviderId } from "@earendil
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ids,
 	type PagePerson,
@@ -482,4 +484,46 @@ it("reads each Neuralwatt provider's quota with that provider's key", async () =
 	const calls = stub.calls.filter((call) => call.url.endsWith("/quota"));
 	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-a"));
 	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-b"));
+});
+
+it("forgets a session's energy row when the session is removed", async () => {
+	const things = await thingsStore(t.host, context);
+	const workspace = await things.makeWorkspace(
+		{
+			kind: SessionWorkspace.name,
+			workspace: pi,
+			name: "Brief",
+			input: { model: null },
+			by: { kind: "person", person: ann.person },
+		},
+		context,
+	);
+	const session = sessionOf(workspace);
+	await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattSessionEnergy, { session });
+		await ref.record!(
+			{
+				energyWh: 1,
+				costUsd: 0.01,
+				cacheSavingsUsd: 0,
+				carbonGCo2eq: 0,
+				promptTokens: 1,
+				cachedTokens: 0,
+				completionTokens: 1,
+				gridId: "",
+				gridIntensityGco2PerKwh: 0,
+				model: "glm-5.2",
+			},
+			ctx,
+		);
+	});
+	await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattSessionEnergy, { session });
+		await until(ref.turns, (value) => value === 1, within("the session's turn", ctx));
+	});
+	await things.removeWorkspace({ workspace }, context);
+	await asServer(async (ctx) => {
+		const ref = await ctx.get(NeuralwattSessionEnergy, { session });
+		await until(ref.turns, (value) => value === 0, within("the removed session's row", ctx));
+	});
 });
