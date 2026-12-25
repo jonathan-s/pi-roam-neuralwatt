@@ -65,9 +65,9 @@ const oldFacet = defineFacet((host) => {
 	});
 });
 
-// Version 3's read side over the evolved table.
+// The current store contract's read side over the evolved table.
 const NewStore = neuralwattPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		get: method(obj({ session: SessionId }), union([SessionEnergy, nul()])),

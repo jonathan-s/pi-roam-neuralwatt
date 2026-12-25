@@ -139,8 +139,8 @@ const TurnArgs = obj({
  * and the remotes admit them).
  */
 export const NeuralwattStore = neuralwattPlugin.local("store", {
-	// 3: the energy query gained the detail fields; version 2's holders are refused.
-	version: 3,
+	// 4: the quota is keyed by its provider; version 3's holders are refused.
+	version: 4,
 	params: {},
 	members: {
 		/** Provider `provider`'s row (`one`) and every provider's row (`all`, by provider id). */
@@ -163,8 +163,8 @@ export const NeuralwattStore = neuralwattPlugin.local("store", {
 		definition: method(obj({ provider: ProviderId, model: ModelId }), unknown()),
 		/** Adds one streamed request's energy and cost to session `session`'s totals; answers the totals after it. */
 		record: method(TurnArgs, SessionEnergy),
-		/** The first provider row with a key's quota (GET /v1/quota), `null` when no provider has a key. */
-		quota: method(obj({}), union([nul(), NeuralwattQuotaData])),
+		/** Provider `provider`'s quota (GET /v1/quota with its key), `null` when it has no key. */
+		quota: method(obj({ provider: ProviderId }), union([nul(), NeuralwattQuotaData])),
 	},
 });
 
@@ -264,12 +264,11 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 			return wait;
 		};
 
-		/** The first provider row with a key's quota (`null`: none has a key). */
-		const quotaOf = async (ctx: Ctx<PiRoamPrincipal>): Promise<NeuralwattQuotaData | null> => {
-			const rows = await allRows(ctx);
-			const row = rows.find((one) => one.token !== "");
-			if (row === undefined) return null;
-			const key = await withSecret(secrets, { thing: row.provider, token: row.token }, keyFrom, ctx);
+		/** Provider `provider`'s quota (`null`: no provider row, or no key). */
+		const quotaOf = async (provider: ProviderId, ctx: Ctx<PiRoamPrincipal>): Promise<NeuralwattQuotaData | null> => {
+			const row = await rowOf(provider, ctx);
+			if (row === undefined || row.token === "") return null;
+			const key = await withSecret(secrets, { thing: provider, token: row.token }, keyFrom, ctx);
 			return fetchNeuralwattQuota(key, ctx.abortSignal);
 		};
 
@@ -445,7 +444,7 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 						lastAt: next.lastAt,
 					};
 				}, ctx),
-			quota: (_args, ctx) => quotaOf(ctx),
+			quota: ({ provider }, ctx) => quotaOf(provider, ctx),
 		};
 	});
 }

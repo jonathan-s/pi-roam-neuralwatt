@@ -6,6 +6,7 @@
 // that is loading, refused or failed draw nothing.
 
 import { formatNumber } from "@earendil-works/pi-roam/v1";
+import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { BoltIcon, Popover, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ReactNode } from "react";
@@ -22,6 +23,9 @@ import { messages } from "./messages.ts";
 
 /** The grid intensity's format: at most one decimal (`439 g CO₂/kWh`). */
 const INTENSITY: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
+
+/** What the footer reads of its conversation: the model, whose provider's quota the detail shows. */
+const CHOICE_READ = ["model"] as const;
 
 /**
  * The energy only in Wh or mWh: mWh under a watt-hour, Wh from there (`5.7 Wh`), none for mWh and one decimal for
@@ -156,9 +160,18 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
 	const session = where.session;
-	// Both hooks are taken on every render (no hook is conditional): a new-session screen holds no session energy.
+	const conversation = where.conversation;
+	// Every hook is taken on every render (no hook is conditional): a new-session screen holds neither a session's
+	// energy nor a conversation.
 	const energy = useHeld(NeuralwattSessionEnergy, session === undefined ? undefined : { session }, ENERGY_READ);
-	const held = useHeld(NeuralwattQuota, {}, QUOTA_READ);
+	const choice = useHeld(
+		ConversationChoice,
+		session === undefined || conversation === undefined ? undefined : { session, conversation },
+		CHOICE_READ,
+	);
+	// The session's current model names its provider: the detail reads that provider's account quota.
+	const provider = choice.kind === "ready" ? choice.held.data.model?.provider : undefined;
+	const held = useHeld(NeuralwattQuota, provider === undefined ? undefined : { provider }, QUOTA_READ);
 	// Every read member of the quota hold is touched on each ready answer (a read member never used warns on the page).
 	const quota = held.kind !== "ready" ? undefined : held.held.data;
 	const account: NeuralwattQuotaState | undefined =

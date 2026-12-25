@@ -113,6 +113,8 @@ type Stub = {
 	readonly calls: { url: string; auth: string | null }[];
 	models: unknown;
 	quota: unknown;
+	/** What /quota answers for a given Authorization header, else `quota`. */
+	quotaByAuth: Record<string, unknown>;
 };
 
 let t: TestServer;
@@ -123,14 +125,18 @@ let realFetch: typeof globalThis.fetch;
 
 beforeEach(async () => {
 	realFetch = globalThis.fetch;
-	stub = { calls: [], models: MODELS, quota: QUOTA };
+	stub = { calls: [], models: MODELS, quota: QUOTA, quotaByAuth: {} };
 	// Neuralwatt's API only, in this process (the test server runs here): any other fetch fails the case.
 	globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 		const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
 		if (!url.startsWith("https://api.neuralwatt.com/v1/")) throw new Error(`unexpected fetch: ${url}`);
 		stub.calls.push({ url, auth: headers.get("authorization") });
-		const body = url.endsWith("/models") ? stub.models : url.endsWith("/quota") ? stub.quota : undefined;
+		const body = url.endsWith("/models")
+			? stub.models
+			: url.endsWith("/quota")
+				? (stub.quotaByAuth[headers.get("authorization") ?? ""] ?? stub.quota)
+				: undefined;
 		if (body === undefined) return new Response("not found", { status: 404 });
 		return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 	}) as typeof globalThis.fetch;
@@ -160,8 +166,8 @@ async function as<T>(who: PiRoamPrincipal, fn: (ctx: Ctx<PiRoamPrincipal>) => Pr
 	return client.root(fn, context);
 }
 
-/** Ann signs in with the kind's flow, typing `key`, and makes a Neuralwatt model provider with that finished sign-in. */
-async function makeProvider(key = "nw-test-key"): Promise<ReturnType<typeof ids.thing>> {
+/** Ann signs in with the kind's flow, typing `key`, and makes Neuralwatt model provider `name` with that finished sign-in. */
+async function makeProvider(key = "nw-test-key", name = "Neuralwatt"): Promise<ReturnType<typeof ids.thing>> {
 	// Pi's file vault (a `one` thing, seeded when its kind registers) holds the key: wait until it is there.
 	await asServer(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
@@ -189,7 +195,7 @@ async function makeProvider(key = "nw-test-key"): Promise<ReturnType<typeof ids.
 	return things.make(
 		{
 			kind: NeuralwattProvider.name,
-			name: "Neuralwatt",
+			name,
 			workspace: pi,
 			input: { attempt },
 			by: { kind: "person", person: ann.person },
@@ -399,9 +405,9 @@ it("records a session's energy, billed cost, tokens, grid and model, read back w
 });
 
 it("reads the account's quota while held and at refreshQuota, at most every two minutes", async () => {
-	await makeProvider();
+	const provider = await makeProvider();
 	await as(ann, async (ctx) => {
-		const ref = await ctx.get(NeuralwattQuota, {});
+		const ref = await ctx.get(NeuralwattQuota, { provider: provider as unknown as ProviderId });
 		const subscription = await until(ref.subscription, (value) => value !== null, within("the subscription", ctx));
 		const allowance = await until(ref.allowance, (value) => value !== null, within("the allowance", ctx));
 		const dailyFreeEnergy = await until(
@@ -453,11 +459,27 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 
 it("shows no quota before a Neuralwatt provider is signed in", async () => {
 	await as(ann, async (ctx) => {
-		const ref = await ctx.get(NeuralwattQuota, {});
+		const provider = ids.thing("np", NeuralwattProvider) as unknown as ProviderId;
+		const ref = await ctx.get(NeuralwattQuota, { provider });
 		await until(ref.fetchedAt, () => true, within("the quota's first answer", ctx));
 		assert.equal(ref.available.value, false);
 		assert.equal(ref.ok.value, false);
 		assert.equal(ref.creditsRemainingUsd.value, 0);
 	});
 	assert.equal(stub.calls.filter((call) => call.url.endsWith("/quota")).length, 0, "no quota request without a key");
+});
+
+it("reads each Neuralwatt provider's quota with that provider's key", async () => {
+	const a = await makeProvider("nw-key-a", "Neuralwatt A");
+	const b = await makeProvider("nw-key-b", "Neuralwatt B");
+	stub.quotaByAuth["Bearer nw-key-b"] = { ...QUOTA, balance: { credits_remaining_usd: 99 } };
+	await as(ann, async (ctx) => {
+		const quotaA = await ctx.get(NeuralwattQuota, { provider: a as unknown as ProviderId });
+		const quotaB = await ctx.get(NeuralwattQuota, { provider: b as unknown as ProviderId });
+		await until(quotaA.creditsRemainingUsd, (value) => value === 12.5, within("A's quota", ctx));
+		await until(quotaB.creditsRemainingUsd, (value) => value === 99, within("B's quota", ctx));
+	});
+	const calls = stub.calls.filter((call) => call.url.endsWith("/quota"));
+	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-a"));
+	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-b"));
 });

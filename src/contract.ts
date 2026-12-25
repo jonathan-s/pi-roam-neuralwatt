@@ -20,7 +20,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { AttemptId } from "@earendil-works/pi-roam/v1/auth";
-import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
+import { ModelProvider, ProviderId, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { neuralwattPlugin } from "./plugin.ts";
 
 /** The base address of Neuralwatt's OpenAI-compatible API (`openai-completions`). */
@@ -219,14 +219,14 @@ export const NeuralwattQuotaState = obj({
 export type NeuralwattQuotaState = Static<typeof NeuralwattQuotaState>;
 
 /**
- * The Neuralwatt account's quota (GET /v1/quota, with the key of the first Neuralwatt model provider that has one):
- * fetched while the object is held at most every two minutes (`refreshQuota` asks at once, still at most every two
- * minutes), and live to every reader. Read by any signed-in caller: the state carries no secret and names no thing.
+ * The quota of Neuralwatt model provider `provider` (GET /v1/quota with that provider's key): fetched while the object
+ * is held at most every two minutes (`refreshQuota` asks at once, still at most every two minutes), and live to every
+ * reader. Read by any signed-in caller: the state carries no secret (the key stays in Secrets).
  */
 export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
-	// 2: the daily free energy member; version 1's holders are refused.
-	version: 2,
-	params: {},
+	// 3: keyed by its provider; version 2's holders are refused.
+	version: 3,
+	params: { provider: ProviderId },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {

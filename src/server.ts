@@ -241,11 +241,11 @@ function serveEnergy(host: FacetHost<PiRoamPrincipal>): void {
 	);
 }
 
-/** Serves `NeuralwattQuota`: the account's quota, fetched while held at most every two minutes and at `refreshQuota`. */
+/** Serves `NeuralwattQuota`: provider `provider`'s account quota, fetched while held at most every two minutes and at `refreshQuota`. */
 function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		NeuralwattQuota,
-		(_params, _principal, _admitted, self) => {
+		({ provider }, _principal, _admitted, self) => {
 			const store = self.get(NeuralwattStore, {});
 			const state = self.writable<NeuralwattQuotaState>(NO_QUOTA);
 			let running = false;
@@ -261,12 +261,12 @@ function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 				if (running) return;
 				running = true;
 				try {
-					const data = await store.quota({}, ctx);
+					const data = await store.quota({ provider }, ctx);
 					if (ctx.abortSignal?.aborted === true) return;
 					publish(data === null ? NO_QUOTA : { available: true, ok: true, fetchedAt: epochNow(), ...data });
 				} catch (error) {
 					if (ctx.abortSignal?.aborted === true) return;
-					reportError("meridian.neuralwatt: reading the account's quota", error, ctx);
+					reportError(`meridian.neuralwatt: reading the quota of ${provider}`, error, ctx);
 					publish({ ...state.value, ok: false });
 				} finally {
 					running = false;
