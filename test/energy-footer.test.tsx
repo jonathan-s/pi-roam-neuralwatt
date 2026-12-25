@@ -24,7 +24,12 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/page";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
-import { NeuralwattSessionEnergy, type SessionEnergy } from "../contract.ts";
+import {
+	NeuralwattQuota,
+	type NeuralwattQuotaState,
+	NeuralwattSessionEnergy,
+	type SessionEnergy,
+} from "../contract.ts";
 import {
 	EnergyFooter,
 	formatBilledCost,
@@ -53,6 +58,17 @@ const NO_ENERGY: SessionEnergy = {
 	lastModel: "",
 	turns: 0,
 	lastAt: NO_TIME,
+};
+
+/** No Neuralwatt provider with a stored key: no account quota to show. */
+const NO_QUOTA: NeuralwattQuotaState = {
+	available: false,
+	ok: false,
+	fetchedAt: NO_TIME,
+	subscription: null,
+	creditsRemainingUsd: 0,
+	allowance: null,
+	dailyFreeEnergy: null,
 };
 
 /** Admits everyone: the page's person holds the footer's objects. */
@@ -88,6 +104,31 @@ function energyStandIn(source: StandInValue<SessionEnergy>): StandIn {
 	};
 }
 
+/** Stand-in for `NeuralwattQuota`: the test's value, member by member as the server's object has them. */
+function quotaStandIn(source: StandInValue<NeuralwattQuotaState>): StandIn {
+	return {
+		serve: (host) => {
+			host.serve(
+				NeuralwattQuota,
+				(_params, _principal, _admitted, self) => {
+					const state = source.watch(self);
+					return {
+						available: self.derive([state], ([value]) => value.available),
+						ok: self.derive([state], ([value]) => value.ok),
+						fetchedAt: self.derive([state], ([value]) => value.fetchedAt),
+						subscription: self.derive([state], ([value]) => value.subscription),
+						creditsRemainingUsd: self.derive([state], ([value]) => value.creditsRemainingUsd),
+						allowance: self.derive([state], ([value]) => value.allowance),
+						dailyFreeEnergy: self.derive([state], ([value]) => value.dailyFreeEnergy),
+						refreshQuota: async () => null,
+					};
+				},
+				ADMIT,
+			);
+		},
+	};
+}
+
 /** The props a composer part gets for `session` (`undefined`: a new-session screen). */
 function props(session: SessionId | undefined): ComposerButtonProps {
 	return { where: { workspace: pi, session }, insert: () => {}, focus: () => {} };
@@ -102,10 +143,12 @@ function rowValue(label: string): string | null {
 
 let page: PageStandIns;
 let energy: StandInValue<SessionEnergy>;
+let quota: StandInValue<NeuralwattQuotaState>;
 
 beforeEach(async () => {
 	energy = standInValue<SessionEnergy>(NO_ENERGY);
-	page = await pageStandIns({ serve: [energyStandIn(energy)] }, context);
+	quota = standInValue<NeuralwattQuotaState>(NO_QUOTA);
+	page = await pageStandIns({ serve: [energyStandIn(energy), quotaStandIn(quota)] }, context);
 });
 
 afterEach(() => page.close(context));
@@ -126,6 +169,29 @@ describe("the composer footer's Neuralwatt line", () => {
 			lastModel: "deepseek-v4.1-flash",
 			lastAt: AT,
 		});
+		quota.set({
+			available: true,
+			ok: true,
+			fetchedAt: AT,
+			subscription: {
+				plan: "pro",
+				status: "active",
+				kwhIncluded: 33,
+				kwhUsed: 28,
+				kwhRemaining: 5,
+				inOverage: false,
+			},
+			creditsRemainingUsd: 12.4,
+			allowance: {
+				name: "laptop",
+				limitUsd: 20,
+				spentUsd: 15,
+				remainingUsd: 5,
+				period: "month",
+				blocked: false,
+			},
+			dailyFreeEnergy: { kwhIncluded: 0.15, kwhUsed: 0.005279, kwhRemaining: 0.144721 },
+		});
 		page.render(<EnergyFooter {...props(session)} />);
 		await page.screen.findByText("3 mWh · $0");
 		assert.ok(document.querySelector("[data-neuralwatt-energy] svg") !== null, "the bolt icon shows");
@@ -142,6 +208,10 @@ describe("the composer footer's Neuralwatt line", () => {
 		assert.equal(rowValue("Cached input"), "259,456");
 		assert.equal(rowValue("Output tokens"), "7,076");
 		assert.equal(rowValue("Last model"), "deepseek-v4.1-flash");
+		assert.equal(rowValue("Free energy left"), "144.7 Wh");
+		assert.equal(rowValue("Energy remaining"), "5000.0 Wh");
+		assert.equal(rowValue("Allowance remaining"), "$5.00");
+		assert.equal(rowValue("Budget remaining"), "$12.40");
 		// Live: the session's next request.
 		energy.set({ ...energy.value, energyWh: 5.56, costUsd: 0.61, turns: 14 });
 		await page.screen.findByText("5.6 Wh · $0.61");
@@ -155,13 +225,39 @@ describe("the composer footer's Neuralwatt line", () => {
 		assert.ok(document.querySelector("[data-neuralwatt-footer]") === null, "nothing on a new-session screen");
 		page.close(context);
 
-		page = await pageStandIns({ serve: [energyStandIn(energy)] }, context);
+		page = await pageStandIns({ serve: [energyStandIn(energy), quotaStandIn(quota)] }, context);
 		page.render(<EnergyFooter {...props(session)} />);
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		assert.ok(document.querySelector("[data-neuralwatt-footer]") === null, "nothing before the first request");
 		// The session's first request is recorded: the energy line shows.
 		energy.set({ ...NO_ENERGY, energyWh: 0.02, costUsd: 0.004, turns: 1, lastAt: AT });
 		await page.screen.findByText("20 mWh · $0.004");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("shows free energy left without a subscription or allowance, and — when the quota has none", async () => {
+		energy.set({ ...NO_ENERGY, energyWh: 3.42, costUsd: 0.36, turns: 1, lastAt: AT });
+		quota.set({
+			available: true,
+			ok: true,
+			fetchedAt: AT,
+			subscription: null,
+			creditsRemainingUsd: 12.4,
+			allowance: null,
+			dailyFreeEnergy: { kwhIncluded: 0.15, kwhUsed: 0.005279, kwhRemaining: 0.144721 },
+		});
+		page.render(<EnergyFooter {...props(session)} />);
+		await page.screen.findByText("3.4 Wh · $0.36");
+		await page.user.click(await page.screen.findByRole("button", { name: "Session energy and billed cost" }));
+		await waitFor(() => assert.ok(document.querySelector("[data-neuralwatt-detail]") !== null));
+		assert.equal(rowValue("Free energy left"), "144.7 Wh");
+		assert.equal(rowValue("Energy remaining"), null);
+		assert.equal(rowValue("Allowance remaining"), null);
+		assert.equal(rowValue("Budget remaining"), "$12.40");
+		// The quota's provider is gone: the rows draw the dash.
+		quota.set({ ...NO_QUOTA });
+		await waitFor(() => assert.equal(rowValue("Free energy left"), "—"));
+		assert.equal(rowValue("Budget remaining"), "—");
 		assert.deepEqual(page.errors, []);
 	});
 

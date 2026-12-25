@@ -167,6 +167,7 @@ export function quotaOf(answer: unknown): NeuralwattQuotaData {
 	const subscription = recordOf(root.subscription);
 	const key = recordOf(root.key);
 	const allowance = recordOf(key?.allowance);
+	const free = recordOf(root.daily_free_energy);
 	return {
 		subscription:
 			subscription === undefined
@@ -190,6 +191,14 @@ export function quotaOf(answer: unknown): NeuralwattQuotaData {
 						remainingUsd: numberOf(allowance.remaining_usd) ?? 0,
 						period: stringOf(allowance.period) ?? "",
 						blocked: booleanOf(allowance.blocked) ?? false,
+					},
+		dailyFreeEnergy:
+			free === undefined
+				? null
+				: {
+						kwhIncluded: numberOf(free.kwh_included) ?? 0,
+						kwhUsed: numberOf(free.kwh_used) ?? 0,
+						kwhRemaining: numberOf(free.kwh_remaining) ?? 0,
 					},
 	};
 }

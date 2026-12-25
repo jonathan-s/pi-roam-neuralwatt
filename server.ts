@@ -90,6 +90,7 @@ const NO_QUOTA: NeuralwattQuotaState = {
 	subscription: null,
 	creditsRemainingUsd: 0,
 	allowance: null,
+	dailyFreeEnergy: null,
 };
 
 /** The provider's prompt cache settings: pi's defaults until its Manage changes them. */
@@ -289,6 +290,7 @@ function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 				subscription: self.derive([state], ([now]) => now.subscription),
 				creditsRemainingUsd: self.derive([state], ([now]) => now.creditsRemainingUsd),
 				allowance: self.derive([state], ([now]) => now.allowance),
+				dailyFreeEnergy: self.derive([state], ([now]) => now.dailyFreeEnergy),
 				refreshQuota: async (_args, ctx) => {
 					if (state.value.ok && Date.now() - state.value.fetchedAt < QUOTA_FRESH_MS) return null;
 					await refresh(ctx);

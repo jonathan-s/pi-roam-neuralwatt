@@ -106,6 +106,7 @@ const QUOTA = {
 		name: "laptop",
 		allowance: { limit_usd: 10, period: "month", spent_usd: 2.5, remaining_usd: 7.5, blocked: false },
 	},
+	daily_free_energy: { kwh_included: 0.15, kwh_used: 0.005279, kwh_remaining: 0.144721 },
 };
 
 type Stub = {
@@ -403,6 +404,11 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 		const ref = await ctx.get(NeuralwattQuota, {});
 		const subscription = await until(ref.subscription, (value) => value !== null, within("the subscription", ctx));
 		const allowance = await until(ref.allowance, (value) => value !== null, within("the allowance", ctx));
+		const dailyFreeEnergy = await until(
+			ref.dailyFreeEnergy,
+			(value) => value !== null,
+			within("the daily free energy", ctx),
+		);
 		const state: NeuralwattQuotaState = {
 			available: ref.available.value,
 			ok: ref.ok.value,
@@ -410,6 +416,7 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 			subscription,
 			creditsRemainingUsd: await until(ref.creditsRemainingUsd, (value) => value > 0, within("the credits", ctx)),
 			allowance,
+			dailyFreeEnergy,
 		};
 		assert.equal(state.available, true);
 		assert.equal(state.ok, true);
@@ -430,6 +437,11 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 			remainingUsd: 7.5,
 			period: "month",
 			blocked: false,
+		});
+		assert.deepEqual(state.dailyFreeEnergy, {
+			kwhIncluded: 0.15,
+			kwhUsed: 0.005279,
+			kwhRemaining: 0.144721,
 		});
 		// `refreshQuota` within two minutes of the fetch sends nothing.
 		const before = stub.calls.filter((call) => call.url.endsWith("/quota")).length;

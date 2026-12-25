@@ -151,6 +151,7 @@ it("maps GET /v1/quota's answer to the fields a footer shows: subscription, cred
 			name: "laptop",
 			allowance: { limit_usd: 10, period: "month", spent_usd: 2.5, remaining_usd: 7.5, blocked: false },
 		},
+		daily_free_energy: { kwh_included: 0.15, kwh_used: 0.005279, kwh_remaining: 0.144721 },
 	});
 	assert.deepEqual(quota, {
 		subscription: {
@@ -163,6 +164,7 @@ it("maps GET /v1/quota's answer to the fields a footer shows: subscription, cred
 		},
 		creditsRemainingUsd: 12.5,
 		allowance: { name: "laptop", limitUsd: 10, spentUsd: 2.5, remainingUsd: 7.5, period: "month", blocked: false },
+		dailyFreeEnergy: { kwhIncluded: 0.15, kwhUsed: 0.005279, kwhRemaining: 0.144721 },
 	});
 });
 
@@ -173,7 +175,13 @@ it("maps a quota without subscription or allowance to nulls and zeroes", () => {
 			subscription: null,
 			creditsRemainingUsd: 3,
 			allowance: null,
+			dailyFreeEnergy: null,
 		},
 	);
-	assert.deepEqual(quotaOf(undefined), { subscription: null, creditsRemainingUsd: 0, allowance: null });
+	assert.deepEqual(quotaOf(undefined), {
+		subscription: null,
+		creditsRemainingUsd: 0,
+		allowance: null,
+		dailyFreeEnergy: null,
+	});
 });

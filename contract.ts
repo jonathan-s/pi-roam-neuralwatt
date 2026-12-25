@@ -155,6 +155,19 @@ export const NeuralwattSubscription = obj(SubscriptionState);
 /** A Neuralwatt account's subscription (see `NeuralwattSubscription`). */
 export type NeuralwattSubscription = Static<typeof NeuralwattSubscription>;
 
+/** The account's free daily energy, as GET /v1/quota reports it (`daily_free_energy`). */
+const DailyFreeEnergyState = {
+	kwhIncluded: num(),
+	kwhUsed: num(),
+	kwhRemaining: num(),
+} as const;
+
+/** The account's free daily energy (see `NeuralwattDailyFreeEnergy`). */
+export const NeuralwattDailyFreeEnergy = obj(DailyFreeEnergyState);
+
+/** The account's free daily energy (see `NeuralwattDailyFreeEnergy`). */
+export type NeuralwattDailyFreeEnergy = Static<typeof NeuralwattDailyFreeEnergy>;
+
 /** A key's allowance, as GET /v1/quota reports it. */
 const AllowanceState = {
 	/** The key's name at Neuralwatt ("" when unnamed). */
@@ -181,6 +194,8 @@ export const NeuralwattQuotaData = obj({
 	creditsRemainingUsd: num(),
 	/** The key's allowance, `null` when the key has none. */
 	allowance: union([NeuralwattAllowance, nul()]),
+	/** The free daily energy, `null` when none is reported. */
+	dailyFreeEnergy: union([NeuralwattDailyFreeEnergy, nul()]),
 });
 
 /** The account's quota (see `NeuralwattQuotaData`). */
@@ -197,6 +212,7 @@ export const NeuralwattQuotaState = obj({
 	subscription: union([NeuralwattSubscription, nul()]),
 	creditsRemainingUsd: num(),
 	allowance: union([NeuralwattAllowance, nul()]),
+	dailyFreeEnergy: union([NeuralwattDailyFreeEnergy, nul()]),
 });
 
 /** A Neuralwatt account's quota now (see `NeuralwattQuota`). */
@@ -208,7 +224,8 @@ export type NeuralwattQuotaState = Static<typeof NeuralwattQuotaState>;
  * minutes), and live to every reader. Read by any signed-in caller: the state carries no secret and names no thing.
  */
 export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
-	version: 1,
+	// 2: the daily free energy member; version 1's holders are refused.
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -219,6 +236,7 @@ export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
 		subscription: union([NeuralwattSubscription, nul()]),
 		creditsRemainingUsd: num(),
 		allowance: union([NeuralwattAllowance, nul()]),
+		dailyFreeEnergy: union([NeuralwattDailyFreeEnergy, nul()]),
 	},
 	methods: {
 		/** Fetches the account's quota when what is held is older than two minutes (`null`). */
@@ -241,5 +259,13 @@ export const ENERGY_READ = [
 	"lastModel",
 ] as const;
 
-/** The state members the composer footer's quota line reads (`useHeld(NeuralwattQuota, {}, QUOTA_READ)`). */
-export const QUOTA_READ = ["available", "ok", "fetchedAt", "subscription", "creditsRemainingUsd", "allowance"] as const;
+/** The state members the composer footer's detail reads of the account's quota (`useHeld(NeuralwattQuota, {}, QUOTA_READ)`). */
+export const QUOTA_READ = [
+	"available",
+	"ok",
+	"fetchedAt",
+	"subscription",
+	"creditsRemainingUsd",
+	"allowance",
+	"dailyFreeEnergy",
+] as const;

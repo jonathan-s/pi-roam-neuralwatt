@@ -9,7 +9,14 @@ import { formatNumber } from "@earendil-works/pi-roam/v1";
 import { BoltIcon, Popover, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ReactNode } from "react";
-import { ENERGY_READ, NeuralwattSessionEnergy, type SessionEnergy } from "./contract.ts";
+import {
+	ENERGY_READ,
+	NeuralwattQuota,
+	type NeuralwattQuotaState,
+	NeuralwattSessionEnergy,
+	QUOTA_READ,
+	type SessionEnergy,
+} from "./contract.ts";
 import styles from "./energy-footer.module.css";
 import { messages } from "./messages.ts";
 
@@ -98,9 +105,19 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 	);
 }
 
-/** The session's energy in detail: its headline and the rows behind the footer's figure (see the file's head). */
-function EnergyDetail({ detail }: { readonly detail: Detail }) {
+/** The session's energy in detail and the account's energy and allowance (see the file's head). */
+function EnergyDetail({
+	detail,
+	account,
+}: {
+	readonly detail: Detail;
+	readonly account: NeuralwattQuotaState | undefined;
+}) {
 	const { t } = useMessages(messages);
+	const quota = account?.available === true ? account : undefined;
+	const free = quota?.dailyFreeEnergy ?? null;
+	const subscription = quota?.subscription ?? null;
+	const allowance = quota?.allowance ?? null;
 	return (
 		<section className={styles.section} data-neuralwatt-detail="">
 			<header className={styles.head}>
@@ -119,6 +136,16 @@ function EnergyDetail({ detail }: { readonly detail: Detail }) {
 				<Row label={t("rowCachedInput")}>{formatNumber(detail.cachedTokens)}</Row>
 				<Row label={t("rowOutputTokens")}>{formatNumber(detail.completionTokens)}</Row>
 				<Row label={t("rowLastModel")}>{detail.lastModel === "" ? "—" : detail.lastModel}</Row>
+				<Row label={t("rowFreeEnergy")}>{free === null ? "—" : formatEnergy(free.kwhRemaining * 1000)}</Row>
+				{subscription === null ? null : (
+					<Row label={t("rowEnergyRemaining")}>{formatEnergy(subscription.kwhRemaining * 1000)}</Row>
+				)}
+				{allowance === null ? null : (
+					<Row label={t("rowAllowanceRemaining")}>{formatBilledCost(allowance.remainingUsd)}</Row>
+				)}
+				<Row label={t("rowBudgetRemaining")}>
+					{quota === undefined ? "—" : formatBilledCost(quota.creditsRemainingUsd)}
+				</Row>
 			</dl>
 		</section>
 	);
@@ -131,6 +158,21 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 	const session = where.session;
 	// Both hooks are taken on every render (no hook is conditional): a new-session screen holds no session energy.
 	const energy = useHeld(NeuralwattSessionEnergy, session === undefined ? undefined : { session }, ENERGY_READ);
+	const held = useHeld(NeuralwattQuota, {}, QUOTA_READ);
+	// Every read member of the quota hold is touched on each ready answer (a read member never used warns on the page).
+	const quota = held.kind !== "ready" ? undefined : held.held.data;
+	const account: NeuralwattQuotaState | undefined =
+		quota === undefined
+			? undefined
+			: {
+					available: quota.available,
+					ok: quota.ok,
+					fetchedAt: quota.fetchedAt,
+					subscription: quota.subscription,
+					creditsRemainingUsd: quota.creditsRemainingUsd,
+					allowance: quota.allowance,
+					dailyFreeEnergy: quota.dailyFreeEnergy,
+				};
 	if (session === undefined || energy.kind !== "ready") return null;
 	// Every read member is touched on the ready answer (a read member never used warns on the page): the line reads
 	// energyWh and costUsd, the detail the rest.
@@ -174,7 +216,7 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 				<Popover.Portal>
 					<Popover.Positioner align="start" side="top" sideOffset={4}>
 						<Popover.Popup data-neuralwatt-popup="">
-							<EnergyDetail detail={detail} />
+							<EnergyDetail account={account} detail={detail} />
 						</Popover.Popup>
 					</Popover.Positioner>
 				</Popover.Portal>
