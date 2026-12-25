@@ -1,8 +1,7 @@
 /*
- * The Neuralwatt lines in the composer footer (`energy-footer.tsx`): the session's energy and billed cost, the
- * account's quota. Secondary text with tabular figures, as the transcript's figures beside it (`figures.module.css`);
- * the quota is a quiet button (the ghost neutral fills of the figures) that asks the server to refresh it. Elanor's
- * tokens only.
+ * The Neuralwatt energy line in the composer footer (`energy-footer.tsx`): the session's energy and billed cost.
+ * Secondary text with tabular figures, as the transcript's figures beside it (`figures.module.css`); Elanor's tokens
+ * only.
  */
 
 /*
@@ -32,58 +31,4 @@
 
 .bolt {
 	flex: none;
-}
-
-/* The quota: a quiet control on the figures' baseline; a warning (overage, a blocked key) in the negative hue. */
-.quota {
-	display: inline-flex;
-	align-items: baseline;
-	padding-block: calc(
-		var(--semantic-dimension-space-control-padding-block-small) -
-		var(--semantic-dimension-border-width-default)
-	);
-	padding-inline: calc(
-		var(--semantic-dimension-space-control-padding-inline-small) -
-		var(--semantic-dimension-border-width-default)
-	);
-	border: var(--semantic-dimension-border-width-default) solid transparent;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-fill-ghost-neutral);
-	color: inherit;
-	font: inherit;
-	letter-spacing: inherit;
-	font-variant-numeric: inherit;
-	white-space: nowrap;
-	cursor: pointer;
-	transition: background-color var(--semantic-transition-feedback);
-}
-
-.quota[data-warn] {
-	color: var(--semantic-color-text-negative);
-}
-
-@media (hover: hover) {
-	.quota:hover {
-		background: var(--semantic-color-background-fill-ghost-neutral-hover);
-	}
-}
-
-.quota:active {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
-}
-
-.quota:focus-visible {
-	border-color: var(--semantic-color-focus-ring);
-	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
-	outline-offset: 0;
-}
-
-@media (forced-colors: active) {
-	.quota {
-		border-color: ButtonBorder;
-	}
-
-	.quota:focus-visible {
-		outline-color: Highlight;
-	}
 }

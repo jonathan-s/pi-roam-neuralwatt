@@ -1,7 +1,7 @@
 # Neuralwatt core: what the web facet builds on
 
 The core (contract, server, worker) is done and tested, and the web facet stands on it: `web.tsx` registers the
-provider's page (its make form, its status line and its Settings part), the composer footer's energy and quota line
+provider's page (its make form, its status line and its Settings part), the composer footer's energy line
 (`energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer` slot) and the plugin's texts. This file is
 the contract the page builds on: every name `./contract.ts` exports, the types and hooks the page calls, what the web
 facet built and where it lands, and what is not there yet.
@@ -66,6 +66,9 @@ if (energy.kind === "ready") {
 
 ## The account's quota
 
+The composer footer does not draw the quota (its line is the session's energy only); the remote stays on
+the server for a page that wants the account's quota.
+
 `NeuralwattQuota` is a remote with no params (`{}`). Its state:
 
 | Member                | Type                             | Meaning                                                                                                         |
@@ -105,14 +108,9 @@ import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import {
-    ENERGY_READ,
-    NeuralwattSessionEnergy,
-    NeuralwattQuota,
-    QUOTA_READ,
-} from "./contract.ts";
+import { ENERGY_READ, NeuralwattSessionEnergy } from "./contract.ts";
 
-/** The Neuralwatt energy and quota line in the composer footer. */
+/** The Neuralwatt energy line in the composer footer. */
 function NeuralwattFooter({ where }: ComposerButtonProps) {
     const session = where.session;
     const energy = useHeld(
@@ -120,9 +118,8 @@ function NeuralwattFooter({ where }: ComposerButtonProps) {
         session === undefined ? undefined : { session },
         ENERGY_READ,
     );
-    const quota = useHeld(NeuralwattQuota, {}, QUOTA_READ);
-    if (session === undefined) return null;
-    // ... draw energy.held.data and quota.held.data ...
+    if (session === undefined || energy.kind !== "ready") return null;
+    // ... draw energy.held.data ...
     return null;
 }
 
@@ -135,7 +132,7 @@ export default defineFacet((_host, self) => {
 });
 ```
 
-`useHeld(Type, undefined, read)` is `loading` and holds nothing (how a part without a session holds nothing; `NeuralwattQuota` needs no session, but calling `useHeld` unconditionally before the early return keeps the hook order fixed).
+`useHeld(Type, undefined, read)` is `loading` and holds nothing (how a part without a session holds nothing).
 
 Alternatively `ComposerFooterView` (from `/v1/web/transcript`) can be replaced as a token to place the line inside the built-in row; the `footer` part slot is what the built-in row already draws.
 
@@ -173,17 +170,13 @@ that does replace it. On a narrow composer the row wraps (`composer-footer.modul
 
 **What it shows.**
 
-| Hold                                                         | Data used                                                                          | Drawn as                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)` | `energyWh`, `costUsd`                                                              | bolt icon (`BoltIcon`) + `5.7 Wh · $0.36` — energy only in Wh or mWh (`formatEnergy`, never joules), dollars as the Neuralwatt pi extension's `formatCost` (`$0`, `$0.36`, `$0.004`, `$12.40`); nothing when `where.session` is none or both values are 0 (before the first recorded request) |
-| `useHeld(NeuralwattQuota, {}, QUOTA_READ)`                   | `available`, `ok`, `fetchedAt`, `subscription`, `creditsRemainingUsd`, `allowance` | `pro · 28.0/33.0 kWh · $12.40 · $5.00/$20.00/month` (`payg · $12.40` without a subscription); `⚠ overage` / `⚠ blocked` after it, in the negative hue, when `subscription.inOverage` or `allowance.blocked`; nothing when `available` is false                                                |
+| Hold                                                         | Data used             | Drawn as                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)` | `energyWh`, `costUsd` | bolt icon (`BoltIcon`) + `5.7 Wh · $0.36` — energy only in Wh or mWh (`formatEnergy`, never joules), dollars as the Neuralwatt pi extension's `formatCost` (`$0`, `$0.36`, `$0.004`, `$12.40`); nothing when `where.session` is none or both values are 0 (before the first recorded request) |
 
-- The quota is a quiet ghost button (the figures' look) that calls `refreshQuota` through `useAction`; its `title` says
-  when the quota was last checked (`ok` and `fetchedAt`: "Neuralwatt quota checked …", or that the last check failed).
-- Both holds are taken on every render (the energy one with `undefined` params outside a session), and every ready
-  answer's read members are read: no read member is left unused (the page reports one read and never used).
-- A hold that is `loading`, `unavailable` or `failed` draws nothing from itself (the other line still shows); the whole
-  part draws nothing when neither line has anything. No hook is conditional.
+- The hold is taken on every render (with `undefined` params outside a session), and the ready answer's read members
+  are read: no read member is left unused (the page reports one read and never used).
+- A hold that is `loading`, `unavailable` or `failed` draws nothing. No hook is conditional.
 
 ### The provider's page (`web.tsx`, `provider-parts.tsx`, `provider-parts.module.css`)
 
@@ -255,21 +248,14 @@ Types the page gets from pi-roam rather than from this plugin: `ModelInfo`, `Mod
 
 The web facet adds its own keys (the footer's lines, the make form, the status line and Sign in again):
 
-| Key            | English                                                    |
-| -------------- | ---------------------------------------------------------- |
-| `energyLabel`  | Session energy and billed cost                             |
-| `quotaLabel`   | Neuralwatt account quota                                   |
-| `quotaRefresh` | Refresh the Neuralwatt quota                               |
-| `quotaChecked` | `Neuralwatt quota checked {when}` (function of the time)   |
-| `quotaStale`   | `Neuralwatt quota's last check failed ({when})` (function) |
-| `payg`         | payg                                                       |
-| `overage`      | overage                                                    |
-| `blocked`      | blocked                                                    |
-| `finishSignIn` | Finish signing in first.                                   |
-| `signedInHow`  | `Signed in · {how}` (function)                             |
-| `methodApiKey` | API key                                                    |
-| `signInNeeded` | Sign-in required                                           |
-| `signInAgain`  | Sign in again                                              |
+| Key            | English                        |
+| -------------- | ------------------------------ |
+| `energyLabel`  | Session energy and billed cost |
+| `finishSignIn` | Finish signing in first.       |
+| `signedInHow`  | `Signed in · {how}` (function) |
+| `methodApiKey` | API key                        |
+| `signInNeeded` | Sign-in required               |
+| `signInAgain`  | Sign in again                  |
 
 ## Not there yet
 
@@ -277,9 +263,6 @@ The web facet adds its own keys (the footer's lines, the make form, the status l
   in the `data-composer-footer` row, before the built-in `ComposerFooterView` (the pickers, then the location and the figures
   at the end). The Neuralwatt line is in that row as asked; placing it between the location and the figures would need a
   `ComposerFooterView` replacement (`replaces: true`), a global token swap not taken here.
-- **The quota refreshes from the footer only on a press:** holding `NeuralwattQuota` makes the server fetch every two minutes
-  while held; the footer's button calls `refreshQuota`, which the server rate-limits to what is held being older than two
-  minutes (a press inside those two minutes sends nothing).
 - **Prompt cache settings draw no rows on a real Pi today:** the providers' `PromptCacheSettings` shows only while the models'
   definitions carry pi-ai `promptCache` tiers and `catalog.ts` sets none (see "The web facet"). The server's `setPromptCache`
   works and is tested; the page shows the rows as soon as `catalog.ts` maps tiers.
@@ -303,5 +286,5 @@ The web facet adds its own keys (the footer's lines, the make form, the status l
 - `test/energy.test.ts`: the tee — the SDK's branch is intact, the other branch sums `: energy` and `: cost`, malformed comments ignored, non-chat requests untouched, errors and aborts answer what was read.
 - `test/worker.test.ts`: `neuralwattProvider().streamSimple` through pi-ai's openai-completions code on a synthetic OpenAI SSE answer: the answer arrives whole and the turn's energy and billed cost are reported.
 - `test/server.test.ts`: on Pi Roam's real server (`testServer`, Neuralwatt's API stubbed at `globalThis.fetch`): the sign-in flow's prompt and the make adopting the key, the provider's `info` / `models` / `modelsRefreshedAt` / `authorize` / `refreshModels` / `setPromptCache`, a reader's view without Manage, the stored model definition, recording a session's energy (server and the session's own worker) and reading it back, refusal to a non-member and to another session's worker, the quota fetched while held and rate limited at `refreshQuota`.
-- `test/energy-footer.test.tsx` (page stand-ins): `EnergyFooter` on the real page host against stand-ins for `NeuralwattSessionEnergy` and `NeuralwattQuota`: the energy and cost text (`3.4 Wh · $0.36` with `BoltIcon`) and the quota text (subscription, credits, allowance; `payg` without one) live as the stand-in values change, the `⚠ overage` / `⚠ blocked` mark, nothing without a session or before the first recorded request, nothing from a refused hold while the other line still shows, a press calling `refreshQuota` (the page's recorded calls), and `formatEnergy` / `formatCost`.
+- `test/energy-footer.test.tsx` (page stand-ins): `EnergyFooter` on the real page host against a stand-in for `NeuralwattSessionEnergy`: the energy and cost text (`3.4 Wh · $0.36` with `BoltIcon`) live as the stand-in values change, nothing on a new-session screen or before the first recorded request, nothing from a refused hold, and `formatEnergy` / `formatCost`.
 - `test/provider-page.test.tsx` (page stand-ins): the provider's Settings face at `/w/<pi>/t/<provider>/settings` on the real page host with the things, transcript, mentions, preferences, providers and auth built-in facets: its status line (live `signedIn` → `signInAgain`), its models row, its refresh time, Refresh models (calling `refreshModels`) and Sign in again with Manage; without Manage neither Refresh models nor Sign in again; and the make form's state ("Finish signing in first.") and its start of the kind's API-key sign-in through Auth's form.

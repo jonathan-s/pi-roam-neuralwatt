@@ -1,6 +1,6 @@
 // The page facet: the Neuralwatt provider's thing page (title, icon, its make form, its status line and its Settings
-// part), the composer footer's energy and quota line (`composerPart`, the transcript's `footer` slot, drawn in the row
-// below the composer's field beside the model pickers and the figures) and the plugin's texts.
+// part), the composer footer's energy line (`composerPart`, the transcript's `footer` slot, drawn in the row below the
+// composer's field beside the model pickers and the figures) and the plugin's texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { NeurologyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";

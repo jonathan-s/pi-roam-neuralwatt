@@ -1,21 +1,14 @@
-// The Neuralwatt line in the composer footer: the session's energy and billed cost (bolt icon, `5.7 Wh · $0.36`) and the
-// account's quota (`pro · 28.0/33.0 kWh · $12.40`, the key's allowance beside them; a warning when in overage or
-// blocked). It is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field
-// beside the model pickers and the figures. A session's energy comes from `NeuralwattSessionEnergy` (its worker's tick
-// records it); the quota from `NeuralwattQuota` (fetched while held, every two minutes on the server). A new-session
-// screen (`where.session` none), a session with no recorded request yet, a hold that is loading, refused or failed
-// and a quota with no provider to read (`available` false) draw nothing.
+// The Neuralwatt line in the composer footer: the session's energy and billed cost (bolt icon, `5.7 Wh · $0.36`). It
+// is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field beside the
+// model pickers and the figures. The session's energy comes from `NeuralwattSessionEnergy` (its worker's tick records
+// it). A new-session screen (`where.session` none), a session with no recorded request yet and a hold that is loading,
+// refused or failed draw nothing.
 
-import { formatTime } from "@earendil-works/pi-roam/v1";
-import { BoltIcon, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { BoltIcon, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import type { ReactNode } from "react";
-import { ENERGY_READ, NeuralwattQuota, NeuralwattSessionEnergy, QUOTA_READ } from "./contract.ts";
+import { ENERGY_READ, NeuralwattSessionEnergy } from "./contract.ts";
 import styles from "./energy-footer.module.css";
 import { messages } from "./messages.ts";
-
-/** How the last quota check's time shows in the quota's tooltip: one options object, one formatter per language. */
-const CHECKED: Intl.DateTimeFormatOptions = { timeStyle: "short" };
 
 /**
  * The energy only in Wh or mWh: mWh under a watt-hour, Wh from there (`5.7 Wh`), none for mWh and one decimal for
@@ -39,90 +32,22 @@ export function formatCost(usd: number): string {
 	return `$${usd.toFixed(2)}`;
 }
 
-/** Dollars with two decimals, as the quota shows its credits and allowance (`$12.40`). */
-function dollars(usd: number): string {
-	return `$${usd.toFixed(2)}`;
-}
-
-/** Kilowatt-hours with one decimal (`28.0`). */
-function kwh(value: number): string {
-	return value.toFixed(1);
-}
-
-/** The Neuralwatt energy and quota line (see the file's head). */
+/** The Neuralwatt energy line (see the file's head). */
 export function EnergyFooter({ where }: ComposerButtonProps) {
 	const { t } = useMessages(messages);
 	const session = where.session;
-	// Both holds are taken on every render (no hook is conditional): a new-session screen holds no session energy, and
-	// the quota needs no session at all.
+	// The hold is taken on every render (no hook is conditional): a new-session screen holds no session energy.
 	const energy = useHeld(NeuralwattSessionEnergy, session === undefined ? undefined : { session }, ENERGY_READ);
-	const quota = useHeld(NeuralwattQuota, {}, QUOTA_READ);
-	const ready = quota.kind === "ready" ? quota.held : undefined;
-	const refreshing = useAction(ready);
-
-	let energyNode: ReactNode = null;
-	if (session !== undefined && energy.kind === "ready") {
-		// Both read members are touched on every ready answer (a read member never used warns on the page).
-		const { energyWh, costUsd } = energy.held.data;
-		if (energyWh > 0 || costUsd > 0) {
-			energyNode = (
-				<span className={styles.energy} data-neuralwatt-energy="" title={t("energyLabel")}>
-					<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
-					{formatEnergy(energyWh)} · {formatCost(costUsd)}
-				</span>
-			);
-		}
-	}
-
-	let quotaNode: ReactNode = null;
-	if (ready !== undefined) {
-		const { available, ok, fetchedAt, subscription, creditsRemainingUsd, allowance } = ready.data;
-		if (available) {
-			const checked = fetchedAt > 0 ? formatTime(fetchedAt, CHECKED) : undefined;
-			const title =
-				checked === undefined
-					? t("quotaRefresh")
-					: `${ok ? t("quotaChecked", checked) : t("quotaStale", checked)} · ${t("quotaRefresh")}`;
-			const parts: string[] = [];
-			if (subscription === null) {
-				parts.push(t("payg"));
-			} else {
-				parts.push(`${subscription.plan} · ${kwh(subscription.kwhUsed)}/${kwh(subscription.kwhIncluded)} kWh`);
-			}
-			parts.push(dollars(creditsRemainingUsd));
-			if (allowance !== null) {
-				const period = allowance.period === "" ? "" : `/${allowance.period}`;
-				parts.push(`${dollars(allowance.remainingUsd)}/${dollars(allowance.limitUsd)}${period}`);
-			}
-			// A warning mark (the line in the negative hue) when the account is in overage or the key is blocked.
-			let warning: string | undefined;
-			if (subscription?.inOverage === true) warning = t("overage");
-			else if (allowance?.blocked === true) warning = t("blocked");
-			if (warning !== undefined) parts.push(`⚠ ${warning}`);
-			quotaNode = (
-				<button
-					aria-label={t("quotaLabel")}
-					className={styles.quota}
-					data-neuralwatt-quota=""
-					data-warn={warning === undefined ? undefined : ""}
-					onClick={() => {
-						if (ready === undefined) return;
-						void refreshing.run((ctx) => ready.plain.refreshQuota({}, ctx));
-					}}
-					title={title}
-					type="button"
-				>
-					{parts.join(" · ")}
-				</button>
-			);
-		}
-	}
-
-	if (energyNode === null && quotaNode === null) return null;
+	if (session === undefined || energy.kind !== "ready") return null;
+	// Both read members are touched on the ready answer (a read member never used warns on the page).
+	const { energyWh, costUsd } = energy.held.data;
+	if (!(energyWh > 0 || costUsd > 0)) return null;
 	return (
 		<span className={styles.footer} data-neuralwatt-footer="">
-			{energyNode}
-			{quotaNode}
+			<span className={styles.energy} data-neuralwatt-energy="" title={t("energyLabel")}>
+				<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
+				{formatEnergy(energyWh)} · {formatCost(costUsd)}
+			</span>
 		</span>
 	);
 }
