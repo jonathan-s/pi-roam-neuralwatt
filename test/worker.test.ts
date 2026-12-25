@@ -90,4 +90,10 @@ it("streams through pi-ai's openai-completions code and reports the turn's energ
 	assert.equal(turns[0]?.costUsd, 2.8e-5);
 	assert.equal(turns[0]?.cacheSavingsUsd, 1.5e-5);
 	assert.equal(turns[0]?.carbonGCo2eq, 0.0002726);
+	assert.equal(turns[0]?.promptTokens, 17);
+	assert.equal(turns[0]?.cachedTokens, 0);
+	assert.equal(turns[0]?.completionTokens, 64);
+	assert.equal(turns[0]?.gridId, "FI");
+	assert.equal(turns[0]?.gridIntensityGco2PerKwh, 0);
+	assert.equal(turns[0]?.model, "glm-5.2");
 });

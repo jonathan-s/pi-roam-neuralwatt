@@ -1,14 +1,20 @@
-// The Neuralwatt line in the composer footer: the session's energy and billed cost (bolt icon, `5.7 Wh · $0.36`). It
-// is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field beside the
-// model pickers and the figures. The session's energy comes from `NeuralwattSessionEnergy` (its worker's tick records
-// it). A new-session screen (`where.session` none), a session with no recorded request yet and a hold that is loading,
-// refused or failed draw nothing.
+// The Neuralwatt line in the composer footer: the session's energy and billed cost (bolt icon, `5.7 Wh · $0.36`), a
+// button opening the session's detail popover (energy, carbon footprint, grid, billed cost, requests, tokens, last
+// model). It is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field
+// beside the model pickers and the figures. The session's energy comes from `NeuralwattSessionEnergy` (its worker's
+// tick records it). A new-session screen (`where.session` none), a session with no recorded request yet and a hold
+// that is loading, refused or failed draw nothing.
 
-import { BoltIcon, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { formatNumber } from "@earendil-works/pi-roam/v1";
+import { BoltIcon, Popover, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { ENERGY_READ, NeuralwattSessionEnergy } from "./contract.ts";
+import type { ReactNode } from "react";
+import { ENERGY_READ, NeuralwattSessionEnergy, type SessionEnergy } from "./contract.ts";
 import styles from "./energy-footer.module.css";
 import { messages } from "./messages.ts";
+
+/** The grid intensity's format: at most one decimal (`439 g CO₂/kWh`). */
+const INTENSITY: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
 
 /**
  * The energy only in Wh or mWh: mWh under a watt-hour, Wh from there (`5.7 Wh`), none for mWh and one decimal for
@@ -18,6 +24,26 @@ export function formatEnergy(wh: number): string {
 	if (!(wh > 0)) return "0 Wh";
 	if (wh < 1) return `${(wh * 1000).toFixed(0)} mWh`;
 	return `${wh.toFixed(1)} Wh`;
+}
+
+/**
+ * The energy in the detail popover: mWh under a watt-hour with three decimals (`3.071 mWh`), Wh from there
+ * (`1.234 Wh`).
+ */
+export function formatEnergyDetail(wh: number): string {
+	if (!(wh > 0)) return "0 mWh";
+	if (wh < 1) return `${(wh * 1000).toFixed(3)} mWh`;
+	return `${wh.toFixed(3)} Wh`;
+}
+
+/**
+ * The carbon footprint in the detail popover: mg CO₂e under a gram (`374.51 mg CO₂e`), grams from there
+ * (`1.20 g CO₂e`).
+ */
+export function formatCarbon(grams: number): string {
+	if (!(grams > 0)) return "0 mg CO₂e";
+	if (grams < 1) return `${(grams * 1000).toFixed(2)} mg CO₂e`;
+	return `${grams.toFixed(2)} g CO₂e`;
 }
 
 /**
@@ -32,22 +58,127 @@ export function formatCost(usd: number): string {
 	return `$${usd.toFixed(2)}`;
 }
 
-/** The Neuralwatt energy line (see the file's head). */
+/** The billed cost in the detail popover: two decimals (`$0.00`), four under a cent (`$0.0032`). */
+export function formatBilledCost(usd: number): string {
+	if (!(usd > 0)) return "$0.00";
+	if (usd < 0.01) return `$${usd.toFixed(4)}`;
+	return `$${usd.toFixed(2)}`;
+}
+
+/** The grid line of the detail popover: its id and its intensity (`US-NW-PSCO · 439 g CO₂/kWh`), `—` without either. */
+function gridLine(gridId: string, intensity: number): string {
+	const parts: string[] = [];
+	if (gridId !== "") parts.push(gridId);
+	if (intensity > 0) parts.push(`${formatNumber(intensity, INTENSITY)} g CO₂/kWh`);
+	return parts.length === 0 ? "—" : parts.join(" · ");
+}
+
+/** What the detail popover shows (the read members of `ENERGY_READ`). */
+type Detail = Pick<
+	SessionEnergy,
+	| "energyWh"
+	| "costUsd"
+	| "carbonGCo2eq"
+	| "turns"
+	| "promptTokens"
+	| "cachedTokens"
+	| "completionTokens"
+	| "gridId"
+	| "gridIntensityGco2PerKwh"
+	| "lastModel"
+>;
+
+/** One row of the detail popover: its label and its value at the end. */
+function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+	return (
+		<div>
+			<dt>{label}</dt>
+			<dd>{children}</dd>
+		</div>
+	);
+}
+
+/** The session's energy in detail: its headline and the rows behind the footer's figure (see the file's head). */
+function EnergyDetail({ detail }: { readonly detail: Detail }) {
+	const { t } = useMessages(messages);
+	return (
+		<section className={styles.section} data-neuralwatt-detail="">
+			<header className={styles.head}>
+				<Popover.Title className={styles.title}>
+					<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
+					{t("energyDetail")}
+				</Popover.Title>
+			</header>
+			<dl className={styles.rows}>
+				<Row label={t("rowEnergy")}>{formatEnergyDetail(detail.energyWh)}</Row>
+				<Row label={t("rowCarbon")}>{formatCarbon(detail.carbonGCo2eq)}</Row>
+				<Row label={t("rowGrid")}>{gridLine(detail.gridId, detail.gridIntensityGco2PerKwh)}</Row>
+				<Row label={t("rowCost")}>{formatBilledCost(detail.costUsd)}</Row>
+				<Row label={t("rowRequests")}>{formatNumber(detail.turns)}</Row>
+				<Row label={t("rowInputTokens")}>{formatNumber(detail.promptTokens)}</Row>
+				<Row label={t("rowCachedInput")}>{formatNumber(detail.cachedTokens)}</Row>
+				<Row label={t("rowOutputTokens")}>{formatNumber(detail.completionTokens)}</Row>
+				<Row label={t("rowLastModel")}>{detail.lastModel === "" ? "—" : detail.lastModel}</Row>
+			</dl>
+		</section>
+	);
+}
+
+/** The Neuralwatt energy line and its detail popover (see the file's head). */
 export function EnergyFooter({ where }: ComposerButtonProps) {
 	const { t } = useMessages(messages);
+	const popup = usePopup();
 	const session = where.session;
-	// The hold is taken on every render (no hook is conditional): a new-session screen holds no session energy.
+	// Both hooks are taken on every render (no hook is conditional): a new-session screen holds no session energy.
 	const energy = useHeld(NeuralwattSessionEnergy, session === undefined ? undefined : { session }, ENERGY_READ);
 	if (session === undefined || energy.kind !== "ready") return null;
-	// Both read members are touched on the ready answer (a read member never used warns on the page).
-	const { energyWh, costUsd } = energy.held.data;
+	// Every read member is touched on the ready answer (a read member never used warns on the page): the line reads
+	// energyWh and costUsd, the detail the rest.
+	const {
+		energyWh,
+		costUsd,
+		carbonGCo2eq,
+		turns,
+		promptTokens,
+		cachedTokens,
+		completionTokens,
+		gridId,
+		gridIntensityGco2PerKwh,
+		lastModel,
+	} = energy.held.data;
 	if (!(energyWh > 0 || costUsd > 0)) return null;
+	const detail: Detail = {
+		energyWh,
+		costUsd,
+		carbonGCo2eq,
+		turns,
+		promptTokens,
+		cachedTokens,
+		completionTokens,
+		gridId,
+		gridIntensityGco2PerKwh,
+		lastModel,
+	};
 	return (
 		<span className={styles.footer} data-neuralwatt-footer="">
-			<span className={styles.energy} data-neuralwatt-energy="" title={t("energyLabel")}>
-				<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
-				{formatEnergy(energyWh)} · {formatCost(costUsd)}
-			</span>
+			<Popover.Root popup={popup}>
+				<Popover.Trigger
+					aria-label={t("energyLabel")}
+					className={styles.energy}
+					data-neuralwatt-energy=""
+					title={t("energyLabel")}
+				>
+					<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
+					{formatEnergy(energyWh)} · {formatCost(costUsd)}
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Positioner align="start" side="top" sideOffset={4}>
+						<Popover.Popup data-neuralwatt-popup="">
+							<EnergyDetail detail={detail} />
+						</Popover.Popup>
+					</Popover.Positioner>
+				</Popover.Portal>
+			</Popover.Root>
 		</span>
 	);
 }

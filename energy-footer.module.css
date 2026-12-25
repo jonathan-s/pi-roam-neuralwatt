@@ -1,7 +1,7 @@
 /*
- * The Neuralwatt energy line in the composer footer (`energy-footer.tsx`): the session's energy and billed cost.
- * Secondary text with tabular figures, as the transcript's figures beside it (`figures.module.css`); Elanor's tokens
- * only.
+ * The Neuralwatt energy line in the composer footer (`energy-footer.tsx`) and its detail popover: the session's energy
+ * and billed cost in tabular figures, as the transcript's figures beside it (`figures.module.css`); the line is a
+ * quiet ghost button in the figures' look that opens the detail on a press. Elanor's tokens only.
  */
 
 /*
@@ -21,14 +21,117 @@
 	white-space: nowrap;
 }
 
-/* The session's energy and billed cost: plain text, as the figures' values, its bolt on the text's centre. */
+/*
+ * The session's energy and billed cost: a quiet ghost button (the figures' look) with its bolt inline in the text. The
+ * button is not a flex container: the footer row aligns its items on their baselines, and a flex container's baseline is
+ * its first flex item's (the icon's bottom edge, which lifted the text off the row's line); inline, the button's
+ * baseline is its own text's. Elanor's own rule (icons are decorative, 20px) leaves the inline bolt to the text.
+ */
 .energy {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding-block: calc(
+		var(--semantic-dimension-space-control-padding-block-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	padding-inline: calc(
+		var(--semantic-dimension-space-control-padding-inline-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	border: var(--semantic-dimension-border-width-default) solid transparent;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-ghost-neutral);
 	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	font-variant-numeric: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color var(--semantic-transition-feedback);
+}
+
+@media (hover: hover) {
+	.energy:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.energy:active,
+.energy[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.energy:focus-visible {
+	border-color: var(--semantic-color-focus-ring);
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+@media (forced-colors: active) {
+	.energy {
+		border-color: ButtonBorder;
+	}
+
+	.energy:focus-visible,
+	.energy[data-popup-open] {
+		outline-color: Highlight;
+	}
 }
 
 .bolt {
-	flex: none;
+	vertical-align: middle;
+	margin-inline-end: var(--semantic-dimension-space-gap-xx-small);
+}
+
+/* The detail popover's content: the title row with the headline energy, a rule, then a row per figure. */
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: calc(8 * var(--semantic-dimension-size-medium));
+	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.headline {
+	font: var(--semantic-typography-heading-app-6);
+	letter-spacing: var(--semantic-typography-heading-app-6-letter-spacing);
+}
+
+/* A row per figure: its name at the start, its amount at the end. */
+.rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: 0;
+}
+
+.rows > div {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.rows dt {
+	flex: 1;
+	color: var(--semantic-color-text-secondary);
+}
+
+.rows dd {
+	margin: 0;
+	color: var(--semantic-color-text-primary);
 }

@@ -81,8 +81,19 @@ export const SessionEnergyTableV1 = neuralwattPlugin.table("session-energy", {
 });
 
 /** Version 2: the energy column is `energyWh`, stored joules divided by 3600. */
-export const SessionEnergyTable = evolveTable(SessionEnergyTableV1, (t) =>
+const SessionEnergyTableV2 = evolveTable(SessionEnergyTableV1, (t) =>
 	t.rename("energyJoules", "energyWh").rows((row) => ({ energyWh: row.energyWh / JOULES_PER_WH })),
+);
+
+/** Version 3: the detail fields (tokens, grid, last model); older rows get zeroes and empty strings. */
+export const SessionEnergyTable = evolveTable(SessionEnergyTableV2, (t) =>
+	t
+		.add("promptTokens", int({ default: 0 }))
+		.add("cachedTokens", int({ default: 0 }))
+		.add("completionTokens", int({ default: 0 }))
+		.add("gridId", str({ default: "" }))
+		.add("gridIntensityGco2PerKwh", num({ default: 0 }))
+		.add("lastModel", str({ default: "" })),
 );
 
 /** A stored provider row. */
@@ -113,6 +124,12 @@ const TurnArgs = obj({
 	costUsd: num(),
 	cacheSavingsUsd: num(),
 	carbonGCo2eq: num(),
+	promptTokens: int({ min: 0 }),
+	cachedTokens: int({ min: 0 }),
+	completionTokens: int({ min: 0 }),
+	gridId: str(),
+	gridIntensityGco2PerKwh: num(),
+	model: str(),
 });
 
 /**
@@ -122,7 +139,8 @@ const TurnArgs = obj({
  * and the remotes admit them).
  */
 export const NeuralwattStore = neuralwattPlugin.local("store", {
-	version: 2,
+	// 3: the energy query gained the detail fields; version 2's holders are refused.
+	version: 3,
 	params: {},
 	members: {
 		/** Provider `provider`'s row (`one`) and every provider's row (`all`, by provider id). */
@@ -297,15 +315,47 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 			energy: self.queries(
 				energyTable,
 				{
-					map: ({ energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq, turns, lastAt }) => ({
+					map: ({
 						energyWh,
 						costUsd,
 						cacheSavingsUsd,
 						carbonGCo2eq,
+						promptTokens,
+						cachedTokens,
+						completionTokens,
+						gridId,
+						gridIntensityGco2PerKwh,
+						lastModel,
+						turns,
+						lastAt,
+					}) => ({
+						energyWh,
+						costUsd,
+						cacheSavingsUsd,
+						carbonGCo2eq,
+						promptTokens,
+						cachedTokens,
+						completionTokens,
+						gridId,
+						gridIntensityGco2PerKwh,
+						lastModel,
 						turns,
 						lastAt,
 					}),
-					reads: ["energyWh", "costUsd", "cacheSavingsUsd", "carbonGCo2eq", "turns", "lastAt"],
+					reads: [
+						"energyWh",
+						"costUsd",
+						"cacheSavingsUsd",
+						"carbonGCo2eq",
+						"promptTokens",
+						"cachedTokens",
+						"completionTokens",
+						"gridId",
+						"gridIntensityGco2PerKwh",
+						"lastModel",
+						"turns",
+						"lastAt",
+					],
 				},
 				{
 					// The key.
@@ -345,7 +395,22 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 				const found = (row?.catalog as readonly NeuralwattModel[] | undefined)?.find((one) => one.id === model);
 				return found ?? null;
 			},
-			record: ({ session, energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx) =>
+			record: (
+				{
+					session,
+					energyWh,
+					costUsd,
+					cacheSavingsUsd,
+					carbonGCo2eq,
+					promptTokens,
+					cachedTokens,
+					completionTokens,
+					gridId,
+					gridIntensityGco2PerKwh,
+					model,
+				},
+				ctx,
+			) =>
 				self.tx(async (tx) => {
 					const before = await tx.get(energyTable, { session });
 					const next = {
@@ -354,6 +419,13 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 						costUsd: (before?.costUsd ?? 0) + costUsd,
 						cacheSavingsUsd: (before?.cacheSavingsUsd ?? 0) + cacheSavingsUsd,
 						carbonGCo2eq: (before?.carbonGCo2eq ?? 0) + carbonGCo2eq,
+						promptTokens: (before?.promptTokens ?? 0) + promptTokens,
+						cachedTokens: (before?.cachedTokens ?? 0) + cachedTokens,
+						completionTokens: (before?.completionTokens ?? 0) + completionTokens,
+						gridId: gridId !== "" ? gridId : (before?.gridId ?? ""),
+						gridIntensityGco2PerKwh:
+							gridIntensityGco2PerKwh > 0 ? gridIntensityGco2PerKwh : (before?.gridIntensityGco2PerKwh ?? 0),
+						lastModel: model !== "" ? model : (before?.lastModel ?? ""),
 						turns: (before?.turns ?? 0) + 1,
 						lastAt: epochNow(),
 					};
@@ -363,6 +435,12 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 						costUsd: next.costUsd,
 						cacheSavingsUsd: next.cacheSavingsUsd,
 						carbonGCo2eq: next.carbonGCo2eq,
+						promptTokens: next.promptTokens,
+						cachedTokens: next.cachedTokens,
+						completionTokens: next.completionTokens,
+						gridId: next.gridId,
+						gridIntensityGco2PerKwh: next.gridIntensityGco2PerKwh,
+						lastModel: next.lastModel,
 						turns: next.turns,
 						lastAt: next.lastAt,
 					};

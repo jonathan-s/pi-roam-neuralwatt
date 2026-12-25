@@ -1,6 +1,6 @@
 # Neuralwatt
 
-Neuralwatt models for Pi Roam: model sync, energy and billed cost in the composer footer
+Neuralwatt models for Pi Roam: model sync, energy and billed cost in the composer footer, details on click
 
 A person signs in with a Neuralwatt API key; the provider lists Neuralwatt's live chat models (GET /v1/models) and agents
 use them through pi-ai's openai-completions API. Each streamed request's Neuralwatt SSE comments give its energy
@@ -8,7 +8,7 @@ use them through pi-ai's openai-completions API. Each streamed request's Neuralw
 from GET /v1/quota.
 
 `NOTES.md` describes what the core and the page are: what `contract.ts` exports, the session energy and quota remotes,
-the composer footer's energy line (`energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer`
+the composer footer's energy line and its detail popover (`energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer`
 slot, drawn in the row below the composer's field) and the provider's page (its API-key make form, its status line and
 its Settings part in `provider-parts.tsx`).
 

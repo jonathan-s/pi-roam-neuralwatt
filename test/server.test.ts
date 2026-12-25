@@ -271,15 +271,37 @@ it("signs in with an API key: the provider lists its live catalog, authorizes wi
 	});
 });
 
-it("records a session's energy and billed cost, read back with the totals, refused to a person not in the session", async () => {
+it("records a session's energy, billed cost, tokens, grid and model, read back with the totals, refused to a person not in the session", async () => {
 	const totals = await asServer(async (ctx) => {
 		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
 		const first = await ref.record!(
-			{ energyWh: 3.5, costUsd: 0.000028, cacheSavingsUsd: 0.000015, carbonGCo2eq: 0.00027 },
+			{
+				energyWh: 3.5,
+				costUsd: 0.000028,
+				cacheSavingsUsd: 0.000015,
+				carbonGCo2eq: 0.00027,
+				promptTokens: 100,
+				cachedTokens: 20,
+				completionTokens: 40,
+				gridId: "FI",
+				gridIntensityGco2PerKwh: 0,
+				model: "glm-5.2",
+			},
 			ctx,
 		);
 		const second = await ref.record!(
-			{ energyWh: 1000, costUsd: 0.24, cacheSavingsUsd: 0.01, carbonGCo2eq: 0.5 },
+			{
+				energyWh: 1000,
+				costUsd: 0.24,
+				cacheSavingsUsd: 0.01,
+				carbonGCo2eq: 0.5,
+				promptTokens: 900,
+				cachedTokens: 0,
+				completionTokens: 100,
+				gridId: "US-NW-PSCO",
+				gridIntensityGco2PerKwh: 439,
+				model: "deepseek-v4.1-flash",
+			},
 			ctx,
 		);
 		return { first, second };
@@ -289,6 +311,12 @@ it("records a session's energy and billed cost, read back with the totals, refus
 		costUsd: 0.000028,
 		cacheSavingsUsd: 0.000015,
 		carbonGCo2eq: 0.00027,
+		promptTokens: 100,
+		cachedTokens: 20,
+		completionTokens: 40,
+		gridId: "FI",
+		gridIntensityGco2PerKwh: 0,
+		lastModel: "glm-5.2",
 		turns: 1,
 		lastAt: totals.first.lastAt,
 	});
@@ -296,17 +324,43 @@ it("records a session's energy and billed cost, read back with the totals, refus
 	assert.equal(read.turns, 2);
 	assert.ok(Math.abs(read.costUsd - 0.240028) < 1e-9);
 	assert.ok(Math.abs(read.energyWh - 1003.5) < 1e-9);
-	// The session's own worker records on it too (the tick its worker holds).
+	assert.equal(read.promptTokens, 1000);
+	assert.equal(read.cachedTokens, 20);
+	assert.equal(read.completionTokens, 140);
+	assert.equal(read.gridId, "US-NW-PSCO");
+	assert.equal(read.gridIntensityGco2PerKwh, 439);
+	assert.equal(read.lastModel, "deepseek-v4.1-flash");
+	// The session's own worker records on it too (the tick its worker holds); a turn with no grid or model keeps the
+	// last ones.
 	const own = await t.host.root(
 		async (ctx) => {
 			const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
-			return ref.record!({ energyWh: 0.5, costUsd: 0.0002, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+			return ref.record!(
+				{
+					energyWh: 0.5,
+					costUsd: 0.0002,
+					cacheSavingsUsd: 0,
+					carbonGCo2eq: 0,
+					promptTokens: 10,
+					cachedTokens: 0,
+					completionTokens: 5,
+					gridId: "",
+					gridIntensityGco2PerKwh: 0,
+					model: "",
+				},
+				ctx,
+			);
 		},
 		context,
 		{ principal: { kind: "worker", session: SESSION } },
 	);
 	assert.equal(own.turns, 3);
 	assert.ok(Math.abs(own.energyWh - 1004) < 1e-9);
+	assert.equal(own.promptTokens, 1010);
+	assert.equal(own.completionTokens, 145);
+	assert.equal(own.gridId, "US-NW-PSCO");
+	assert.equal(own.gridIntensityGco2PerKwh, 439);
+	assert.equal(own.lastModel, "deepseek-v4.1-flash");
 	// Read back live from a fresh hold.
 	const shown = await asServer(async (ctx) => {
 		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
@@ -321,7 +375,21 @@ it("records a session's energy and billed cost, read back with the totals, refus
 		t.host.root(
 			async (ctx) => {
 				const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
-				await ref.record!({ energyWh: 1, costUsd: 1, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+				await ref.record!(
+					{
+						energyWh: 1,
+						costUsd: 1,
+						cacheSavingsUsd: 0,
+						carbonGCo2eq: 0,
+						promptTokens: 0,
+						cachedTokens: 0,
+						completionTokens: 0,
+						gridId: "",
+						gridIntensityGco2PerKwh: 0,
+						model: "",
+					},
+					ctx,
+				);
 			},
 			context,
 			{ principal: { kind: "worker", session: ids.session("s2") } },

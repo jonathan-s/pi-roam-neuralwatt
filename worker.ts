@@ -11,7 +11,9 @@ import {
 	reportError,
 } from "@earendil-works/pi-roam/v1";
 import {
+	type Api,
 	hold,
+	type Model,
 	openAICompletionsApi,
 	type ProviderStreams,
 	type SimpleStreamOptions,
@@ -58,6 +60,12 @@ class TurnReporter implements EnergyReporter {
 			costUsd: turn.costUsd,
 			cacheSavingsUsd: turn.cacheSavingsUsd,
 			carbonGCo2eq: turn.carbonGCo2eq,
+			promptTokens: turn.promptTokens,
+			cachedTokens: turn.cachedTokens,
+			completionTokens: turn.completionTokens,
+			gridId: turn.gridId,
+			gridIntensityGco2PerKwh: turn.gridIntensityGco2PerKwh,
+			model: turn.model,
 		};
 		void Promise.resolve(record(values, BACKGROUND_CONTEXT)).catch((error: unknown) => {
 			reportError("meridian.neuralwatt: recording a turn's energy", error, BACKGROUND_CONTEXT);
@@ -72,9 +80,14 @@ class TurnReporter implements EnergyReporter {
  */
 export function neuralwattProvider(reporter: EnergyReporter): Provider {
 	const streams: ProviderStreams = openAICompletionsApi();
-	const withEnergy = (options: StreamOptions | undefined): StreamOptions => ({
+	const withEnergy = (model: Model<Api>, options: StreamOptions | undefined): StreamOptions => ({
 		...options,
-		fetch: withEnergyFetch(options?.fetch ?? globalThis.fetch, (turn) => reporter.record(turn), options?.signal),
+		fetch: withEnergyFetch(
+			options?.fetch ?? globalThis.fetch,
+			(turn) => reporter.record(turn),
+			options?.signal,
+			model.id,
+		),
 	});
 	return {
 		id: NEURALWATT_PROVIDER_TYPE,
@@ -82,9 +95,9 @@ export function neuralwattProvider(reporter: EnergyReporter): Provider {
 		auth: { apiKey: { name: "API key", resolve: async () => undefined } },
 		chatApis: ["openai-completions"],
 		getModels: () => [],
-		stream: (model, context, options) => streams.stream(model, context, withEnergy(options)),
+		stream: (model, context, options) => streams.stream(model, context, withEnergy(model, options)),
 		streamSimple: (model, context, options: SimpleStreamOptions | undefined) =>
-			streams.streamSimple(model, context, { ...withEnergy(options) }),
+			streams.streamSimple(model, context, { ...withEnergy(model, options) }),
 	};
 }
 

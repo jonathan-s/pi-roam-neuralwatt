@@ -58,7 +58,7 @@ export const NeuralwattProvider = neuralwattPlugin.thing("provider", {
 /** A Neuralwatt model provider's id. */
 export type NeuralwattProviderId = IdOf<typeof NeuralwattProvider>;
 
-/** One request's energy and billed cost, as the worker records them on its session after each stream. */
+/** One request's energy, billed cost, tokens, grid and model, as the worker records them on its session. */
 export const TurnEnergyRecord = obj({
 	/** The request's energy in watt-hours (`: energy`'s `energy_joules` / 3600, summed). */
 	energyWh: num(),
@@ -68,6 +68,18 @@ export const TurnEnergyRecord = obj({
 	cacheSavingsUsd: num(),
 	/** The request's carbon, in grams CO2eq (`: energy`'s `carbon_g_co2eq`). */
 	carbonGCo2eq: num(),
+	/** The request's input tokens (the stream's `usage.prompt_tokens`). */
+	promptTokens: int({ min: 0 }),
+	/** The request's cached input tokens (`usage.prompt_tokens_details.cached_tokens`). */
+	cachedTokens: int({ min: 0 }),
+	/** The request's output tokens (the stream's `usage.completion_tokens`). */
+	completionTokens: int({ min: 0 }),
+	/** The request's grid id (`: energy`'s `grid_id`; `""`: none). */
+	gridId: str(),
+	/** The request's grid carbon intensity in g CO2/kWh (`: energy`; `0`: none reported). */
+	gridIntensityGco2PerKwh: num(),
+	/** The request's model id (`""`: none). */
+	model: str(),
 });
 
 /** One request's energy and billed cost (see `TurnEnergyRecord`). */
@@ -83,6 +95,18 @@ const SessionEnergyState = {
 	cacheSavingsUsd: num(),
 	/** Their carbon, in grams CO2eq. */
 	carbonGCo2eq: num(),
+	/** Their input tokens, summed. */
+	promptTokens: int({ min: 0 }),
+	/** Their cached input tokens, summed. */
+	cachedTokens: int({ min: 0 }),
+	/** Their output tokens, summed. */
+	completionTokens: int({ min: 0 }),
+	/** The last request's grid id (`""`: none). */
+	gridId: str(),
+	/** The last request's grid carbon intensity in g CO2/kWh (`0`: none reported). */
+	gridIntensityGco2PerKwh: num(),
+	/** The last request's model id (`""`: none). */
+	lastModel: str(),
 	/** How many requests were recorded. */
 	turns: int({ min: 0 }),
 	/** When the last request was recorded (0: none). */
@@ -102,7 +126,8 @@ export type SessionEnergy = Static<typeof SessionEnergy>;
  * recorded request. Kept in a table: totals survive a worker restart and a page reload.
  */
 export const NeuralwattSessionEnergy = neuralwattPlugin.remote("session-energy", {
-	version: 2,
+	// 3: the detail fields (tokens, grid, last model); version 2's holders are refused.
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -202,8 +227,19 @@ export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
 	ticks: {},
 });
 
-/** The state members the composer footer's energy line reads (`useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)`). */
-export const ENERGY_READ = ["energyWh", "costUsd"] as const;
+/** The state members the composer footer's energy line and its detail read (`useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)`). */
+export const ENERGY_READ = [
+	"energyWh",
+	"costUsd",
+	"carbonGCo2eq",
+	"turns",
+	"promptTokens",
+	"cachedTokens",
+	"completionTokens",
+	"gridId",
+	"gridIntensityGco2PerKwh",
+	"lastModel",
+] as const;
 
 /** The state members the composer footer's quota line reads (`useHeld(NeuralwattQuota, {}, QUOTA_READ)`). */
 export const QUOTA_READ = ["available", "ok", "fetchedAt", "subscription", "creditsRemainingUsd", "allowance"] as const;

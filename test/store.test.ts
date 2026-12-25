@@ -1,5 +1,6 @@
-// The server store's version 2 migration (`store.server.ts`): a session's energy recorded at version 1 (in joules, as
-// `energyJoules`) is read back at version 2 as watt-hours (`energyWh`, joules / 3600).
+// The server store's migrations (`store.server.ts`): a session's energy recorded at version 1 (in joules, as
+// `energyJoules`) is read back at version 3 as watt-hours (`energyWh`, joules / 3600) with the detail fields at their
+// defaults.
 
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
@@ -64,9 +65,9 @@ const oldFacet = defineFacet((host) => {
 	});
 });
 
-// Version 2's read side over the evolved table.
+// Version 3's read side over the evolved table.
 const NewStore = neuralwattPlugin.local("store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		get: method(obj({ session: SessionId }), union([SessionEnergy, nul()])),
@@ -101,7 +102,7 @@ async function on(path: string, facet: Facet<PiRoamPrincipal>, work: (host: Host
 	}
 }
 
-it("converts a session's version 1 energy from joules to watt-hours", async () => {
+it("converts a session's version 1 energy from joules to watt-hours and fills the detail fields", async () => {
 	const path = join(await mkdtemp(join(tmpdir(), "neuralwatt-")), "store.db");
 	const session = ids.session("s1");
 	const lastAt = epochNow();
@@ -129,6 +130,12 @@ it("converts a session's version 1 energy from joules to watt-hours", async () =
 			costUsd: 0.02,
 			cacheSavingsUsd: 0.005,
 			carbonGCo2eq: 0.1,
+			promptTokens: 0,
+			cachedTokens: 0,
+			completionTokens: 0,
+			gridId: "",
+			gridIntensityGco2PerKwh: 0,
+			lastModel: "",
 			turns: 2,
 			lastAt,
 		});

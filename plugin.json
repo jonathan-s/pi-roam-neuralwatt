@@ -3,5 +3,5 @@
 	"name": "meridian.neuralwatt",
 	"version": "0.1.0",
 	"title": "Neuralwatt",
-	"description": "Neuralwatt models for Pi Roam: model sync, energy and billed cost in the composer footer"
+	"description": "Neuralwatt models for Pi Roam: model sync, energy and billed cost in the composer footer, details on click"
 }

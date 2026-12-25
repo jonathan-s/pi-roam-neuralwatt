@@ -1,7 +1,8 @@
-// The Neuralwatt composer footer line on page stand-ins (`/v1/testing/page`): the session's energy and billed cost,
-// drawn from the hold of `NeuralwattSessionEnergy` (played here by the test's stand-in), live as the stand-in values
-// change; nothing without a session or before a request was recorded; nothing from a hold the host refused. Run with
-// `node --import @earendil-works/pi-roam/v1/testing/page --test "test/*.test.tsx"`.
+// The Neuralwatt composer footer line on page stand-ins (`/v1/testing/page`): the session's energy and billed cost, a
+// button opening the session's detail popover (energy, carbon footprint, grid, billed cost, requests, tokens, last
+// model), drawn from the hold of `NeuralwattSessionEnergy` (played here by the test's stand-in), live as the stand-in
+// values change; nothing without a session or before a request was recorded; nothing from a hold the host refused. Run
+// with `node --import @earendil-works/pi-roam/v1/testing/page --test "test/*.test.tsx"`.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -22,8 +23,16 @@ import {
 	standInValue,
 } from "@earendil-works/pi-roam/v1/testing/page";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { waitFor } from "@testing-library/dom";
 import { NeuralwattSessionEnergy, type SessionEnergy } from "../contract.ts";
-import { EnergyFooter, formatCost, formatEnergy } from "../energy-footer.tsx";
+import {
+	EnergyFooter,
+	formatBilledCost,
+	formatCarbon,
+	formatCost,
+	formatEnergy,
+	formatEnergyDetail,
+} from "../energy-footer.tsx";
 
 const pi: WorkspaceId = ids.workspace("pi");
 const session: SessionId = ids.session("s1");
@@ -36,6 +45,12 @@ const NO_ENERGY: SessionEnergy = {
 	costUsd: 0,
 	cacheSavingsUsd: 0,
 	carbonGCo2eq: 0,
+	promptTokens: 0,
+	cachedTokens: 0,
+	completionTokens: 0,
+	gridId: "",
+	gridIntensityGco2PerKwh: 0,
+	lastModel: "",
 	turns: 0,
 	lastAt: NO_TIME,
 };
@@ -56,6 +71,12 @@ function energyStandIn(source: StandInValue<SessionEnergy>): StandIn {
 						costUsd: self.derive([state], ([value]) => value.costUsd),
 						cacheSavingsUsd: self.derive([state], ([value]) => value.cacheSavingsUsd),
 						carbonGCo2eq: self.derive([state], ([value]) => value.carbonGCo2eq),
+						promptTokens: self.derive([state], ([value]) => value.promptTokens),
+						cachedTokens: self.derive([state], ([value]) => value.cachedTokens),
+						completionTokens: self.derive([state], ([value]) => value.completionTokens),
+						gridId: self.derive([state], ([value]) => value.gridId),
+						gridIntensityGco2PerKwh: self.derive([state], ([value]) => value.gridIntensityGco2PerKwh),
+						lastModel: self.derive([state], ([value]) => value.lastModel),
 						turns: self.derive([state], ([value]) => value.turns),
 						lastAt: self.derive([state], ([value]) => value.lastAt),
 						record: async () => source.value,
@@ -72,6 +93,13 @@ function props(session: SessionId | undefined): ComposerButtonProps {
 	return { where: { workspace: pi, session }, insert: () => {}, focus: () => {} };
 }
 
+/** The value of the detail popover's row named `label` (`null`: no such row). */
+function rowValue(label: string): string | null {
+	const rows = [...document.querySelectorAll<HTMLElement>("[data-neuralwatt-detail] dl > div")];
+	const row = rows.find((each) => each.querySelector("dt")?.textContent === label);
+	return row?.querySelector("dd")?.textContent ?? null;
+}
+
 let page: PageStandIns;
 let energy: StandInValue<SessionEnergy>;
 
@@ -83,14 +111,41 @@ beforeEach(async () => {
 afterEach(() => page.close(context));
 
 describe("the composer footer's Neuralwatt line", () => {
-	it("shows the session's energy and billed cost, live as they change", async () => {
-		energy.set({ ...NO_ENERGY, energyWh: 3.42, costUsd: 0.36, turns: 2, lastAt: AT });
+	it("shows the session's energy and billed cost, live as they change, and opens its detail on a press", async () => {
+		energy.set({
+			...NO_ENERGY,
+			energyWh: 0.003071,
+			costUsd: 0,
+			carbonGCo2eq: 0.37451,
+			turns: 13,
+			promptTokens: 21_766,
+			cachedTokens: 259_456,
+			completionTokens: 7_076,
+			gridId: "US-NW-PSCO",
+			gridIntensityGco2PerKwh: 439,
+			lastModel: "deepseek-v4.1-flash",
+			lastAt: AT,
+		});
 		page.render(<EnergyFooter {...props(session)} />);
-		await page.screen.findByText("3.4 Wh · $0.36");
+		await page.screen.findByText("3 mWh · $0");
 		assert.ok(document.querySelector("[data-neuralwatt-energy] svg") !== null, "the bolt icon shows");
+		// A press opens the detail popover with every figure.
+		await page.user.click(await page.screen.findByRole("button", { name: "Session energy and billed cost" }));
+		await waitFor(() => assert.ok(document.querySelector("[data-neuralwatt-detail]") !== null));
+		await page.screen.findByText("Neuralwatt stats");
+		assert.equal(rowValue("Energy"), "3.071 mWh");
+		assert.equal(rowValue("Carbon footprint"), "374.51 mg CO₂e");
+		assert.equal(rowValue("Grid"), "US-NW-PSCO · 439 g CO₂/kWh");
+		assert.equal(rowValue("Billed cost"), "$0.00");
+		assert.equal(rowValue("Requests"), "13");
+		assert.equal(rowValue("Input tokens"), "21,766");
+		assert.equal(rowValue("Cached input"), "259,456");
+		assert.equal(rowValue("Output tokens"), "7,076");
+		assert.equal(rowValue("Last model"), "deepseek-v4.1-flash");
 		// Live: the session's next request.
-		energy.set({ ...energy.value, energyWh: 5.56, costUsd: 0.61, turns: 3 });
+		energy.set({ ...energy.value, energyWh: 5.56, costUsd: 0.61, turns: 14 });
 		await page.screen.findByText("5.6 Wh · $0.61");
+		assert.equal(rowValue("Requests"), "14");
 		assert.deepEqual(page.errors, []);
 	});
 
@@ -119,12 +174,21 @@ describe("the composer footer's Neuralwatt line", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("formats energy in Wh and mWh, and dollars as the Neuralwatt extension does", () => {
+	it("formats the line's energy in Wh and mWh, the detail's energy, carbon and cost, and the cost as the extension does", () => {
 		assert.equal(formatEnergy(0), "0 Wh");
 		assert.equal(formatEnergy(0.5), "500 mWh");
 		assert.equal(formatEnergy(0.02), "20 mWh");
 		assert.equal(formatEnergy(1.5), "1.5 Wh");
 		assert.equal(formatEnergy(20), "20.0 Wh");
+		assert.equal(formatEnergyDetail(0), "0 mWh");
+		assert.equal(formatEnergyDetail(0.003071), "3.071 mWh");
+		assert.equal(formatEnergyDetail(1.2), "1.200 Wh");
+		assert.equal(formatCarbon(0), "0 mg CO₂e");
+		assert.equal(formatCarbon(0.37451), "374.51 mg CO₂e");
+		assert.equal(formatCarbon(1.2), "1.20 g CO₂e");
+		assert.equal(formatBilledCost(0), "$0.00");
+		assert.equal(formatBilledCost(0.0032), "$0.0032");
+		assert.equal(formatBilledCost(12.4), "$12.40");
 		assert.equal(formatCost(0), "$0");
 		assert.equal(formatCost(0.36), "$0.36");
 		assert.equal(formatCost(0.004), "$0.004");
