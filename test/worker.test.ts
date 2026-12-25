@@ -6,9 +6,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { type Api, type Model, normalizeContext } from "@earendil-works/pi-roam/v1/worker";
-import { NEURALWATT_BASE_URL, NEURALWATT_PROVIDER_NAME, NEURALWATT_PROVIDER_TYPE } from "../contract.ts";
-import { JOULES_PER_WH, type TurnEnergy } from "../energy-stream.ts";
-import { neuralwattProvider } from "../worker.ts";
+import { NEURALWATT_BASE_URL, NEURALWATT_PROVIDER_NAME, NEURALWATT_PROVIDER_TYPE } from "../src/contract.ts";
+import { JOULES_PER_WH, type TurnEnergy } from "../src/energy-stream.ts";
+import { neuralwattProvider } from "../src/worker.ts";
 
 /** Neuralwatt's `glm-5.2` as the kind's `ModelDefinitions` gives it. */
 const MODEL = {

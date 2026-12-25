@@ -2,7 +2,8 @@
 
 The core (contract, server, worker) is done and tested, and the web facet stands on it: `web.tsx` registers the
 provider's page (its make form, its status line and its Settings part), the composer footer's energy line and its detail
-popover (`energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer` slot) and the plugin's texts. This file is
+popover (`src/energy-footer.tsx`, a part in the transcript's `ComposerParts` `footer` slot) and the plugin's texts. The
+source files all live under `src/` and the tests under `test/`. This file is
 the contract the page builds on: every name `./contract.ts` exports, the types and hooks the page calls, what the web
 facet built and where it lands, and what is not there yet.
 

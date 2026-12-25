@@ -41,10 +41,10 @@ import {
 	NEURALWATT_PROVIDER_TYPE,
 	NeuralwattProvider,
 	type NeuralwattProviderInput,
-} from "../contract.ts";
-import { messages } from "../messages.ts";
-import { NeuralwattMake } from "../provider-parts.tsx";
-import neuralwattWeb from "../web.tsx";
+} from "../src/contract.ts";
+import { messages } from "../src/messages.ts";
+import { NeuralwattMake } from "../src/provider-parts.tsx";
+import neuralwattWeb from "../src/web.tsx";
 
 const pi: WorkspaceId = ids.workspace("pi");
 const provider = ids.thing("nw1", NeuralwattProvider);

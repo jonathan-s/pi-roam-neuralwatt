@@ -38,8 +38,8 @@ import {
 	type NeuralwattQuotaState,
 	NeuralwattSessionEnergy,
 	type SessionEnergy,
-} from "../contract.ts";
-import { NeuralwattStore } from "../store.server.ts";
+} from "../src/contract.ts";
+import { NeuralwattStore } from "../src/store.server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 

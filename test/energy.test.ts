@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { JOULES_PER_WH, readTurnEnergy, type TurnEnergy, withEnergyFetch } from "../energy-stream.ts";
+import { JOULES_PER_WH, readTurnEnergy, type TurnEnergy, withEnergyFetch } from "../src/energy-stream.ts";
 
 /** A response body sending `chunks` in order. */
 function bodyOf(chunks: readonly string[]): ReadableStream<Uint8Array> {

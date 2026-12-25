@@ -29,7 +29,7 @@ import {
 	type NeuralwattQuotaState,
 	NeuralwattSessionEnergy,
 	type SessionEnergy,
-} from "../contract.ts";
+} from "../src/contract.ts";
 import {
 	EnergyFooter,
 	formatBilledCost,
@@ -37,7 +37,7 @@ import {
 	formatCost,
 	formatEnergy,
 	formatEnergyDetail,
-} from "../energy-footer.tsx";
+} from "../src/energy-footer.tsx";
 
 const pi: WorkspaceId = ids.workspace("pi");
 const session: SessionId = ids.session("s1");

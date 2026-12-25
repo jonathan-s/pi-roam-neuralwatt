@@ -4,8 +4,8 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { catalogOf, piNeuralwattModel, quotaOf, thinkingLevelMapOf } from "../catalog.ts";
-import { NEURALWATT_BASE_URL, NEURALWATT_PROVIDER_TYPE } from "../contract.ts";
+import { catalogOf, piNeuralwattModel, quotaOf, thinkingLevelMapOf } from "../src/catalog.ts";
+import { NEURALWATT_BASE_URL, NEURALWATT_PROVIDER_TYPE } from "../src/contract.ts";
 
 /** One chat model as GET /v1/models lists it. */
 const CHAT_MODEL = {

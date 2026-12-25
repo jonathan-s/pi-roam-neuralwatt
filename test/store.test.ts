@@ -29,9 +29,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, openNodeSqliteDatabase } from "@earendil-works/pi-roam/v1/server";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { SessionEnergy } from "../contract.ts";
-import { neuralwattPlugin } from "../plugin.ts";
-import { SessionEnergyTable, SessionEnergyTableV1 } from "../store.server.ts";
+import { SessionEnergy } from "../src/contract.ts";
+import { neuralwattPlugin } from "../src/plugin.ts";
+import { SessionEnergyTable, SessionEnergyTableV1 } from "../src/store.server.ts";
 
 // Version 1's stored shape: energy in joules. Written through a store object of the same name, so it is the same table.
 const OldStore = neuralwattPlugin.local("store", {
