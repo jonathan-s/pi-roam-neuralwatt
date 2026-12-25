@@ -18,6 +18,7 @@ import {
 	type Static,
 	str,
 	union,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { AttemptId } from "@earendil-works/pi-roam/v1/auth";
 import { ModelProvider, ProviderId, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
@@ -210,7 +211,8 @@ export const NeuralwattQuotaState = obj({
 	/** When the quota was last fetched (0: never). */
 	fetchedAt: EpochMs,
 	subscription: union([NeuralwattSubscription, nul()]),
-	creditsRemainingUsd: num(),
+	/** Credits remaining, in USD (`balance.credits_remaining_usd`); `null` unless the caller manages the provider. */
+	creditsRemainingUsd: union([num(), nul()]),
 	allowance: union([NeuralwattAllowance, nul()]),
 	dailyFreeEnergy: union([NeuralwattDailyFreeEnergy, nul()]),
 });
@@ -219,22 +221,25 @@ export const NeuralwattQuotaState = obj({
 export type NeuralwattQuotaState = Static<typeof NeuralwattQuotaState>;
 
 /**
- * The quota of Neuralwatt model provider `provider` (GET /v1/quota with that provider's key): fetched while the object
- * is held at most every two minutes (`refreshQuota` asks at once, still at most every two minutes), and live to every
- * reader. Read by any signed-in caller: the state carries no secret (the key stays in Secrets).
+ * The quota of Neuralwatt model provider `provider` at `workspace` (GET /v1/quota with that provider's key): fetched
+ * while the object is held at most every two minutes (`refreshQuota` asks at once, still at most every two minutes),
+ * and live to its readers. Admitted only to the server and to people the provider's ticks let in there (`read`, or
+ * `manage` for its Admin, who alone sees the budget); its state carries no secret (the key stays in Secrets).
  */
 export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
-	// 3: keyed by its provider; version 2's holders are refused.
-	version: 3,
-	params: { provider: ProviderId },
+	// 5: the budget is null for anyone who does not manage the provider; version 4's holders are refused.
+	version: 5,
+	params: { workspace: WorkspaceId, provider: ProviderId },
+	// The provider's ticks in `workspace`: people who can read it, its Admin with the budget.
 	hostAddress: () => Server(),
-	admission: obj({}),
+	/** Whether the caller manages the provider (its Admin): the budget is theirs to see. */
+	admission: obj({ budget: bool() }),
 	state: {
 		available: bool(),
 		ok: bool(),
 		fetchedAt: EpochMs,
 		subscription: union([NeuralwattSubscription, nul()]),
-		creditsRemainingUsd: num(),
+		creditsRemainingUsd: union([num(), nul()]),
 		allowance: union([NeuralwattAllowance, nul()]),
 		dailyFreeEnergy: union([NeuralwattDailyFreeEnergy, nul()]),
 	},
@@ -259,7 +264,7 @@ export const ENERGY_READ = [
 	"lastModel",
 ] as const;
 
-/** The state members the composer footer's detail reads of the account's quota (`useHeld(NeuralwattQuota, {}, QUOTA_READ)`). */
+/** The state members the composer footer's detail reads of the account's quota (`useHeld(NeuralwattQuota, { workspace, provider }, QUOTA_READ)`). */
 export const QUOTA_READ = [
 	"available",
 	"ok",

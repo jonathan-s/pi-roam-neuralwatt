@@ -5,7 +5,7 @@
 // tick records it). A new-session screen (`where.session` none), a session with no recorded request yet and a hold
 // that is loading, refused or failed draw nothing.
 
-import { formatNumber } from "@earendil-works/pi-roam/v1";
+import { formatNumber, ThingPlace } from "@earendil-works/pi-roam/v1";
 import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { BoltIcon, Popover, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -26,6 +26,9 @@ const INTENSITY: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
 
 /** What the footer reads of its conversation: the model, whose provider's quota the detail shows. */
 const CHOICE_READ = ["model"] as const;
+
+/** What it reads of the provider: where it lives (the workspace its ticks are read at). */
+const PLACE_READ = ["workspace"] as const;
 
 /**
  * The energy only in Wh or mWh: mWh under a watt-hour, Wh from there (`5.7 Wh`), none for mWh and one decimal for
@@ -147,9 +150,9 @@ function EnergyDetail({
 				{allowance === null ? null : (
 					<Row label={t("rowAllowanceRemaining")}>{formatBilledCost(allowance.remainingUsd)}</Row>
 				)}
-				<Row label={t("rowBudgetRemaining")}>
-					{quota === undefined ? "—" : formatBilledCost(quota.creditsRemainingUsd)}
-				</Row>
+				{quota === undefined || quota.creditsRemainingUsd === null ? null : (
+					<Row label={t("rowBudgetRemaining")}>{formatBilledCost(quota.creditsRemainingUsd)}</Row>
+				)}
 			</dl>
 		</section>
 	);
@@ -169,9 +172,16 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 		session === undefined || conversation === undefined ? undefined : { session, conversation },
 		CHOICE_READ,
 	);
-	// The session's current model names its provider: the detail reads that provider's account quota.
+	// The session's current model names its provider: the detail reads that provider's account quota at the
+	// provider's own place (its ticks are read there, not at the session's place below).
 	const provider = choice.kind === "ready" ? choice.held.data.model?.provider : undefined;
-	const held = useHeld(NeuralwattQuota, provider === undefined ? undefined : { provider }, QUOTA_READ);
+	const place = useHeld(ThingPlace, provider === undefined ? undefined : { thing: provider }, PLACE_READ);
+	const workspace = place.kind === "ready" ? place.held.data.workspace : "";
+	const held = useHeld(
+		NeuralwattQuota,
+		provider === undefined || workspace === "" ? undefined : { workspace, provider },
+		QUOTA_READ,
+	);
 	// Every read member of the quota hold is touched on each ready answer (a read member never used warns on the page).
 	const quota = held.kind !== "ready" ? undefined : held.held.data;
 	const account: NeuralwattQuotaState | undefined =

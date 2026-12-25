@@ -21,6 +21,7 @@ import {
 	type SessionId,
 	sleep,
 	type Watchable,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { flowOf } from "@earendil-works/pi-roam/v1/auth";
 import {
@@ -28,9 +29,10 @@ import {
 	type ModelProviderInfo,
 	type ModelsRefreshedAt,
 	PromptCache,
+	type ProviderId,
 	type RequestAuth,
 } from "@earendil-works/pi-roam/v1/providers";
-import { callerKey, SessionAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, callerOfPrincipal, givesTo, SessionAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { type CredentialFlow, CredentialFlows, saveSignInCredential } from "@earendil-works/pi-roam/v1/server/auth";
 import {
 	type ModelDefinitionSource,
@@ -173,15 +175,34 @@ function admitEnergy(
 	return self.derive([answer], ([given]) => (given === null ? ENERGY_NOT_LET_IN : ENERGY_READER));
 }
 
-/** Everyone signed in (the server, workers, people): the quota names no thing and carries no secret. */
-const ADMITTED: Admission<Record<never, never>> = allow({});
+/** What reading the quota grants a caller: whether they manage the provider (its Admin), the budget's to see. */
+type QuotaGranted = { readonly budget: boolean };
 
-function admitAnyone(
-	_params: object,
-	_principal: PiRoamPrincipal,
-	_self: AdmitSelf,
-): Watchable<Admission<Record<never, never>>> {
-	return constant(ADMITTED);
+const QUOTA_MANAGER: Admission<QuotaGranted> = allow({ budget: true });
+const QUOTA_READER: Admission<QuotaGranted> = allow({ budget: false });
+const QUOTA_NOT_LET_IN = deny("meridian.neuralwatt: not let in on this provider", messages.message("notOnProvider"));
+
+/**
+ * Admits the server, and people the provider's ticks in `workspace` let in: its `read` tick, or its `manage` tick for
+ * its Admin (who alone sees the budget). Workers, and anyone with no tick on the provider (a guest of one session,
+ * say), are refused. Live.
+ */
+function admitQuota(
+	{ workspace, provider }: { readonly workspace: WorkspaceId; readonly provider: ProviderId },
+	principal: PiRoamPrincipal,
+	self: AdmitSelf,
+): Watchable<Admission<QuotaGranted>> {
+	if (principal.kind === "server") return constant(QUOTA_MANAGER);
+	const caller = callerOfPrincipal(principal);
+	if (caller.kind !== "person") return constant(deny("meridian.neuralwatt: the quota is for people"));
+	const given = givesTo(self, workspace, caller);
+	return self.derive([given], ([answers]) => {
+		// Its own place only (depth 0): a guest's role at a place below does not grant the provider's account.
+		const answer = Object.hasOwn(answers, provider) ? answers[provider] : undefined;
+		if (answer === undefined || answer.depth !== 0) return QUOTA_NOT_LET_IN;
+		if (answer.ticks.includes("manage")) return QUOTA_MANAGER;
+		return answer.ticks.includes("read") ? QUOTA_READER : QUOTA_NOT_LET_IN;
+	});
 }
 
 /** Serves `NeuralwattSessionEnergy`: one session's energy and billed cost totals, recorded by its worker. */
@@ -246,7 +267,7 @@ function serveEnergy(host: FacetHost<PiRoamPrincipal>): void {
 function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		NeuralwattQuota,
-		({ provider }, _principal, _admitted, self) => {
+		({ provider }, _principal, { budget }, self) => {
 			const store = self.get(NeuralwattStore, {});
 			const state = self.writable<NeuralwattQuotaState>(NO_QUOTA);
 			let running = false;
@@ -289,7 +310,8 @@ function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 				ok: self.derive([state], ([now]) => now.ok),
 				fetchedAt: self.derive([state], ([now]) => now.fetchedAt),
 				subscription: self.derive([state], ([now]) => now.subscription),
-				creditsRemainingUsd: self.derive([state], ([now]) => now.creditsRemainingUsd),
+				// The budget is its Admin's alone: anyone else gets null, and the footer hides the row.
+				creditsRemainingUsd: self.derive([state], ([now]) => (budget ? now.creditsRemainingUsd : null)),
 				allowance: self.derive([state], ([now]) => now.allowance),
 				dailyFreeEnergy: self.derive([state], ([now]) => now.dailyFreeEnergy),
 				refreshQuota: async (_args, ctx) => {
@@ -299,7 +321,7 @@ function serveQuota(host: FacetHost<PiRoamPrincipal>): void {
 				},
 			};
 		},
-		{ admit: admitAnyone },
+		{ admit: admitQuota },
 	);
 }
 

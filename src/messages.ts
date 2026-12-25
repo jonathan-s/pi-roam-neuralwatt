@@ -12,6 +12,7 @@ export const messages = neuralwattPlugin.messages({
 		notSignedIn: "No Neuralwatt API key is stored. Sign in again.",
 		refreshFailed: "Neuralwatt's models could not be refreshed.",
 		notInSession: "You're not in this session.",
+		notOnProvider: "You're not let in on this Neuralwatt provider.",
 		// The composer footer's line and its detail popover.
 		energyLabel: "Session energy and billed cost",
 		energyDetail: "Neuralwatt stats",
@@ -43,6 +44,7 @@ export const messages = neuralwattPlugin.messages({
 		notSignedIn: "Kein Neuralwatt-API-Schlüssel gespeichert. Melde dich erneut an.",
 		refreshFailed: "Die Modelle von Neuralwatt konnten nicht aktualisiert werden.",
 		notInSession: "Du bist nicht in dieser Sitzung.",
+		notOnProvider: "Du bist bei diesem Neuralwatt-Anbieter nicht dabei.",
 		energyLabel: "Energie und abgerechnete Kosten der Sitzung",
 		energyDetail: "Neuralwatt stats",
 		rowEnergy: "Energie",

@@ -409,7 +409,10 @@ it("records a session's energy, billed cost, tokens, grid and model, read back w
 it("reads the account's quota while held and at refreshQuota, at most every two minutes", async () => {
 	const provider = await makeProvider();
 	await as(ann, async (ctx) => {
-		const ref = await ctx.get(NeuralwattQuota, { provider: provider as unknown as ProviderId });
+		const ref = await ctx.get(NeuralwattQuota, {
+			workspace: pi,
+			provider: provider as unknown as ProviderId,
+		});
 		const subscription = await until(ref.subscription, (value) => value !== null, within("the subscription", ctx));
 		const allowance = await until(ref.allowance, (value) => value !== null, within("the allowance", ctx));
 		const dailyFreeEnergy = await until(
@@ -422,7 +425,11 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 			ok: ref.ok.value,
 			fetchedAt: ref.fetchedAt.value,
 			subscription,
-			creditsRemainingUsd: await until(ref.creditsRemainingUsd, (value) => value > 0, within("the credits", ctx)),
+			creditsRemainingUsd: await until(
+				ref.creditsRemainingUsd,
+				(value) => value !== null && value > 0,
+				within("the credits", ctx),
+			),
 			allowance,
 			dailyFreeEnergy,
 		};
@@ -459,16 +466,16 @@ it("reads the account's quota while held and at refreshQuota, at most every two 
 	assert.ok(stub.calls.some((call) => call.url.endsWith("/quota") && call.auth === "Bearer nw-test-key"));
 });
 
-it("shows no quota before a Neuralwatt provider is signed in", async () => {
+it("refuses the quota of a provider that does not exist, without fetching", async () => {
 	await as(ann, async (ctx) => {
 		const provider = ids.thing("np", NeuralwattProvider) as unknown as ProviderId;
-		const ref = await ctx.get(NeuralwattQuota, { provider });
-		await until(ref.fetchedAt, () => true, within("the quota's first answer", ctx));
-		assert.equal(ref.available.value, false);
-		assert.equal(ref.ok.value, false);
-		assert.equal(ref.creditsRemainingUsd.value, 0);
+		await assert.rejects(ctx.get(NeuralwattQuota, { workspace: pi, provider }));
 	});
-	assert.equal(stub.calls.filter((call) => call.url.endsWith("/quota")).length, 0, "no quota request without a key");
+	assert.equal(
+		stub.calls.filter((call) => call.url.endsWith("/quota")).length,
+		0,
+		"no quota request for a missing provider",
+	);
 });
 
 it("reads each Neuralwatt provider's quota with that provider's key", async () => {
@@ -476,14 +483,61 @@ it("reads each Neuralwatt provider's quota with that provider's key", async () =
 	const b = await makeProvider("nw-key-b", "Neuralwatt B");
 	stub.quotaByAuth["Bearer nw-key-b"] = { ...QUOTA, balance: { credits_remaining_usd: 99 } };
 	await as(ann, async (ctx) => {
-		const quotaA = await ctx.get(NeuralwattQuota, { provider: a as unknown as ProviderId });
-		const quotaB = await ctx.get(NeuralwattQuota, { provider: b as unknown as ProviderId });
+		const quotaA = await ctx.get(NeuralwattQuota, { workspace: pi, provider: a as unknown as ProviderId });
+		const quotaB = await ctx.get(NeuralwattQuota, { workspace: pi, provider: b as unknown as ProviderId });
 		await until(quotaA.creditsRemainingUsd, (value) => value === 12.5, within("A's quota", ctx));
 		await until(quotaB.creditsRemainingUsd, (value) => value === 99, within("B's quota", ctx));
 	});
 	const calls = stub.calls.filter((call) => call.url.endsWith("/quota"));
 	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-a"));
 	assert.ok(calls.some((call) => call.auth === "Bearer nw-key-b"));
+});
+
+it("admits the quota only to people the provider lets in, and its budget only to its Admin", async () => {
+	const provider = await makeProvider();
+	const viewer = await person(t, { name: "Ben", in: [pi], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Cat" }, context);
+	// Its maker (its Admin) reads the quota with the budget.
+	await as(ann, async (ctx) => {
+		const ref = await ctx.get(NeuralwattQuota, {
+			workspace: pi,
+			provider: provider as unknown as ProviderId,
+		});
+		await until(ref.creditsRemainingUsd, (value) => value === 12.5, within("the budget", ctx));
+	});
+	// A viewer of the provider reads the quota without the budget.
+	await as(viewer, async (ctx) => {
+		const ref = await ctx.get(NeuralwattQuota, {
+			workspace: pi,
+			provider: provider as unknown as ProviderId,
+		});
+		await until(ref.allowance, (value) => value !== null, within("the allowance", ctx));
+		assert.equal(ref.creditsRemainingUsd.value, null);
+	});
+	// A guest invited to a single session has no tick on the provider: refused.
+	const things = await thingsStore(t.host, context);
+	const sessionWorkspace = await things.makeWorkspace(
+		{
+			kind: SessionWorkspace.name,
+			workspace: pi,
+			name: "Shared",
+			input: { model: null },
+			by: { kind: "person", person: ann.person },
+		},
+		context,
+	);
+	const guest = await person(t, { name: "Dee", in: [sessionWorkspace], role: "viewer" }, context);
+	await assert.rejects(
+		as(guest, async (ctx) =>
+			ctx.get(NeuralwattQuota, { workspace: sessionWorkspace, provider: provider as unknown as ProviderId }),
+		),
+	);
+	// Nor has anyone with no role at all.
+	await assert.rejects(
+		as(outsider, async (ctx) =>
+			ctx.get(NeuralwattQuota, { workspace: pi, provider: provider as unknown as ProviderId }),
+		),
+	);
 });
 
 it("forgets a session's energy row when the session is removed", async () => {
