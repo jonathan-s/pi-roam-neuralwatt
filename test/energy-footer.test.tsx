@@ -155,7 +155,7 @@ describe("the composer footer's Neuralwatt line", () => {
 			},
 		});
 		page.render(<EnergyFooter {...props(session)} />);
-		await page.screen.findByText("⚡ 3.4 Wh · $0.36");
+		await page.screen.findByText("3.4 Wh · $0.36");
 		await page.screen.findByText("pro · 28.0/33.0 kWh · $12.40 · $5.00/$20.00/month");
 		// The quota's tooltip says when the last check answered.
 		assert.match(
@@ -165,7 +165,7 @@ describe("the composer footer's Neuralwatt line", () => {
 		// Live: the session's next request, and the account's quota as the server fetches it again.
 		energy.set({ ...energy.value, energyWh: 5.56, costUsd: 0.61, turns: 3 });
 		quota.set({ ...quota.value, subscription: null, creditsRemainingUsd: 9.5, allowance: null });
-		await page.screen.findByText("⚡ 5.6 Wh · $0.61");
+		await page.screen.findByText("5.6 Wh · $0.61");
 		await page.screen.findByText("payg · $9.50");
 		assert.deepEqual(page.errors, []);
 	});
@@ -238,7 +238,7 @@ describe("the composer footer's Neuralwatt line", () => {
 		assert.ok(document.querySelector("[data-neuralwatt-energy]") === null, "no energy line yet");
 		// The session's first request is recorded: the energy line shows.
 		energy.set({ ...NO_ENERGY, energyWh: 0.02, costUsd: 0.004, turns: 1, lastAt: AT });
-		await page.screen.findByText("⚡ 20 mWh · $0.004");
+		await page.screen.findByText("20 mWh · $0.004");
 		// The quota's provider is gone: its line goes at once.
 		quota.set({ ...NO_QUOTA });
 		await waitFor(() => assert.ok(document.querySelector("[data-neuralwatt-quota]") === null));

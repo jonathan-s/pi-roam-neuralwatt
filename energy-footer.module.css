@@ -22,9 +22,16 @@
 	white-space: nowrap;
 }
 
-/* The session's energy and billed cost: plain text, as the figures' values. */
+/* The session's energy and billed cost: plain text, as the figures' values, its bolt on the text's centre. */
 .energy {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	color: inherit;
+}
+
+.bolt {
+	flex: none;
 }
 
 /* The quota: a quiet control on the figures' baseline; a warning (overage, a blocked key) in the negative hue. */

@@ -1,4 +1,4 @@
-// The Neuralwatt line in the composer footer: the session's energy and billed cost (`⚡ 5.7 Wh · $0.36`) and the
+// The Neuralwatt line in the composer footer: the session's energy and billed cost (bolt icon, `5.7 Wh · $0.36`) and the
 // account's quota (`pro · 28.0/33.0 kWh · $12.40`, the key's allowance beside them; a warning when in overage or
 // blocked). It is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field
 // beside the model pickers and the figures. A session's energy comes from `NeuralwattSessionEnergy` (its worker's tick
@@ -7,7 +7,7 @@
 // and a quota with no provider to read (`available` false) draw nothing.
 
 import { formatTime } from "@earendil-works/pi-roam/v1";
-import { useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { BoltIcon, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ReactNode } from "react";
 import { ENERGY_READ, NeuralwattQuota, NeuralwattSessionEnergy, QUOTA_READ } from "./contract.ts";
@@ -67,7 +67,8 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 		if (energyWh > 0 || costUsd > 0) {
 			energyNode = (
 				<span className={styles.energy} data-neuralwatt-energy="" title={t("energyLabel")}>
-					⚡ {formatEnergy(energyWh)} · {formatCost(costUsd)}
+					<BoltIcon aria-hidden="true" className={styles.bolt} size={16} />
+					{formatEnergy(energyWh)} · {formatCost(costUsd)}
 				</span>
 			);
 		}
