@@ -27,7 +27,7 @@ facet built and where it lands, and what is not there yet.
 | The model definitions   | contributed to `ModelDefinitions`                                | pi-ai `Model` JSON of each chat model: `api` `openai-completions`, `baseUrl` `https://api.neuralwatt.com/v1`, `provider` `neuralwatt`, prices per million tokens, limits, vision, reasoning, derived `thinkingLevelMap` and `compat`; classifier models (`capabilities.task` `"decision"`) are skipped |
 | The sign-in flow        | contributed to `CredentialFlows`                                 | one method, `api_key`: prompts for a secret, answers pi-ai's API key credential `{ type: "api_key", key }`; the make adopts it into Secrets                                                                                                                                                            |
 | The request code        | `ModelProviderCode` for the kind                                 | pi-ai's openai-completions code with a fetch that tees each `/chat/completions` response and reads Neuralwatt's SSE comments (`: energy`, `: cost`, `: mcr-session`)                                                                                                                                   |
-| Session energy          | `meridian.neuralwatt.session-energy` (`NeuralwattSessionEnergy`) | remote, params `{ session: SessionId }`; the session's worker's tick records each request's `energy_joules` and billed `request_cost_usd`, everyone let in on the session reads the totals                                                                                                             |
+| Session energy          | `meridian.neuralwatt.session-energy` (`NeuralwattSessionEnergy`) | remote, params `{ session: SessionId }`; the session's worker's tick records each request's energy (the API's `energy_joules` converted to Wh, 1 Wh = 3600 J) and billed `request_cost_usd`, everyone let in on the session reads the totals                                                           |
 | Account quota           | `meridian.neuralwatt.quota` (`NeuralwattQuota`)                  | remote, params `{}`; GET /v1/quota with the first Neuralwatt provider's key, fetched while held at most every two minutes and at `refreshQuota`                                                                                                                                                        |
 
 The page never sees the key: the key lives in Secrets on the server, an agent's request gets it as its `apiKey` in memory only.
@@ -38,7 +38,7 @@ The page never sees the key: the key lives in Secrets on the server, an agent's 
 
 | Member            | Type      | Meaning                                                                                                         |
 | ----------------- | --------- | --------------------------------------------------------------------------------------------------------------- |
-| `energyJoules`    | `number`  | total energy of the session's recorded requests, in joules (joules / 1000 = kJ)                                 |
+| `energyWh`        | `number`  | total energy of the session's recorded requests, in watt-hours (the API's `energy_joules` / 3600)               |
 | `costUsd`         | `number`  | total **billed** cost, in USD (the `: cost` comment's `request_cost_usd`, energy-derived, not token list price) |
 | `cacheSavingsUsd` | `number`  | total cache savings, in USD (`cache_savings_usd`)                                                               |
 | `carbonGCo2eq`    | `number`  | total carbon, in grams CO2eq (`carbon_g_co2eq`)                                                                 |
@@ -57,12 +57,12 @@ import { ENERGY_READ, NeuralwattSessionEnergy } from "./contract.ts";
 
 const energy = useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ);
 if (energy.kind === "ready") {
-    const { energyJoules, costUsd } = energy.held.data;
-    // e.g. "⚡ 20 kJ · $0.36"
+    const { energyWh, costUsd } = energy.held.data;
+    // e.g. "⚡ 5.7 Wh · $0.36"
 }
 ```
 
-`ENERGY_READ` is `["energyJoules", "costUsd"] as const`; name `cacheSavingsUsd`, `carbonGCo2eq`, `turns` or `lastAt` in the read set instead to show more. The hold's other states are `loading` (first frame), `unavailable` (the person isn't let in on the session) and `failed` (the server refused the hold): draw nothing for all three.
+`ENERGY_READ` is `["energyWh", "costUsd"] as const`; name `cacheSavingsUsd`, `carbonGCo2eq`, `turns` or `lastAt` in the read set instead to show more. The hold's other states are `loading` (first frame), `unavailable` (the person isn't let in on the session) and `failed` (the server refused the hold): draw nothing for all three.
 
 ## The account's quota
 
@@ -153,7 +153,11 @@ Alternatively `ComposerFooterView` (from `/v1/web/transcript`) can be replaced a
 `EnergyFooter` is contributed to the transcript's `ComposerParts` registry as a part in the `footer` slot:
 
 ```tsx
-composerPart(self, { slot: "footer", part: "meridian.neuralwatt.footer", component: EnergyFooter });
+composerPart(self, {
+    slot: "footer",
+    part: "meridian.neuralwatt.footer",
+    component: EnergyFooter,
+});
 ```
 
 **Where it lands.** The transcript's composer renders its row below the field as
@@ -169,10 +173,10 @@ that does replace it. On a narrow composer the row wraps (`composer-footer.modul
 
 **What it shows.**
 
-| Hold                                                         | Data used                                                                          | Drawn as                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)` | `energyJoules`, `costUsd`                                                          | `⚡ 12.3 kJ · $0.36` — energy in J / kJ / mJ / MJ (`formatEnergy`), dollars as the Neuralwatt pi extension's `formatCost` (`$0`, `$0.36`, `$0.004`, `$12.40`); nothing when `where.session` is none or both values are 0 (before the first recorded request) |
-| `useHeld(NeuralwattQuota, {}, QUOTA_READ)`                   | `available`, `ok`, `fetchedAt`, `subscription`, `creditsRemainingUsd`, `allowance` | `pro · 28.0/33.0 kWh · $12.40 · $5.00/$20.00/month` (`payg · $12.40` without a subscription); `⚠ overage` / `⚠ blocked` after it, in the negative hue, when `subscription.inOverage` or `allowance.blocked`; nothing when `available` is false              |
+| Hold                                                         | Data used                                                                          | Drawn as                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)` | `energyWh`, `costUsd`                                                              | `⚡ 5.7 Wh · $0.36` — energy only in Wh or mWh (`formatEnergy`, never joules), dollars as the Neuralwatt pi extension's `formatCost` (`$0`, `$0.36`, `$0.004`, `$12.40`); nothing when `where.session` is none or both values are 0 (before the first recorded request) |
+| `useHeld(NeuralwattQuota, {}, QUOTA_READ)`                   | `available`, `ok`, `fetchedAt`, `subscription`, `creditsRemainingUsd`, `allowance` | `pro · 28.0/33.0 kWh · $12.40 · $5.00/$20.00/month` (`payg · $12.40` without a subscription); `⚠ overage` / `⚠ blocked` after it, in the negative hue, when `subscription.inOverage` or `allowance.blocked`; nothing when `available` is false                          |
 
 - The quota is a quiet ghost button (the figures' look) that calls `refreshQuota` through `useAction`; its `title` says
   when the quota was last checked (`ok` and `fetchedAt`: "Neuralwatt quota checked …", or that the last check failed).
@@ -213,25 +217,25 @@ would bring the rows out without touching the page.
 
 Every export of `./contract.ts` (all plain data or schemas; safe on the page):
 
-| Export                     | Kind                                   | Notes                                                                                                           |
-| -------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `NEURALWATT_BASE_URL`      | `string`                               | `https://api.neuralwatt.com/v1`                                                                                 |
-| `NEURALWATT_PROVIDER_TYPE` | `ProviderTypeId`                       | `"neuralwatt"` (pi-ai provider id of its models)                                                                |
-| `NEURALWATT_PROVIDER_NAME` | `string`                               | `"Neuralwatt"`                                                                                                  |
-| `API_KEY_METHOD`           | `string`                               | `"api_key"`, the flow's one method                                                                              |
-| `NeuralwattProviderInput`  | schema + type                          | `{ attempt?: AttemptId }`                                                                                       |
-| `NeuralwattProvider`       | thing kind                             | implements `ModelProvider`; `.name` is `meridian.neuralwatt.provider`, `.contract` its Chord contract           |
-| `NeuralwattProviderId`     | type                                   | `IdOf<typeof NeuralwattProvider>`                                                                               |
-| `TurnEnergyRecord`         | schema + type                          | `{ energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq }`, the `record` argument                               |
-| `SessionEnergy`            | schema + type                          | the totals `{ energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq, turns, lastAt }`                            |
-| `NeuralwattSessionEnergy`  | remote                                 | params `{ session: SessionId }`; state = `SessionEnergy`'s fields; method `record` (worker tick only)           |
-| `ENERGY_READ`              | `readonly ["energyJoules", "costUsd"]` | ready-made read set for `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)`                            |
-| `NeuralwattSubscription`   | schema + type                          | `{ plan, status, kwhIncluded, kwhUsed, kwhRemaining, inOverage }`                                               |
-| `NeuralwattAllowance`      | schema + type                          | `{ name, limitUsd, spentUsd, remainingUsd, period, blocked }`                                                   |
-| `NeuralwattQuotaData`      | schema + type                          | `{ subscription: NeuralwattSubscription \| null, creditsRemainingUsd, allowance: NeuralwattAllowance \| null }` |
-| `NeuralwattQuotaState`     | schema + type                          | `NeuralwattQuotaData` plus `{ available, ok, fetchedAt }`                                                       |
-| `NeuralwattQuota`          | remote                                 | params `{}`; state = `NeuralwattQuotaState`'s fields; plain method `refreshQuota({})`                           |
-| `QUOTA_READ`               | `readonly string[]`                    | ready-made read set for `useHeld(NeuralwattQuota, {}, QUOTA_READ)`                                              |
+| Export                     | Kind                               | Notes                                                                                                           |
+| -------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `NEURALWATT_BASE_URL`      | `string`                           | `https://api.neuralwatt.com/v1`                                                                                 |
+| `NEURALWATT_PROVIDER_TYPE` | `ProviderTypeId`                   | `"neuralwatt"` (pi-ai provider id of its models)                                                                |
+| `NEURALWATT_PROVIDER_NAME` | `string`                           | `"Neuralwatt"`                                                                                                  |
+| `API_KEY_METHOD`           | `string`                           | `"api_key"`, the flow's one method                                                                              |
+| `NeuralwattProviderInput`  | schema + type                      | `{ attempt?: AttemptId }`                                                                                       |
+| `NeuralwattProvider`       | thing kind                         | implements `ModelProvider`; `.name` is `meridian.neuralwatt.provider`, `.contract` its Chord contract           |
+| `NeuralwattProviderId`     | type                               | `IdOf<typeof NeuralwattProvider>`                                                                               |
+| `TurnEnergyRecord`         | schema + type                      | `{ energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq }`, the `record` argument                                   |
+| `SessionEnergy`            | schema + type                      | the totals `{ energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq, turns, lastAt }`                                |
+| `NeuralwattSessionEnergy`  | remote                             | params `{ session: SessionId }`; state = `SessionEnergy`'s fields; method `record` (worker tick only)           |
+| `ENERGY_READ`              | `readonly ["energyWh", "costUsd"]` | ready-made read set for `useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)`                            |
+| `NeuralwattSubscription`   | schema + type                      | `{ plan, status, kwhIncluded, kwhUsed, kwhRemaining, inOverage }`                                               |
+| `NeuralwattAllowance`      | schema + type                      | `{ name, limitUsd, spentUsd, remainingUsd, period, blocked }`                                                   |
+| `NeuralwattQuotaData`      | schema + type                      | `{ subscription: NeuralwattSubscription \| null, creditsRemainingUsd, allowance: NeuralwattAllowance \| null }` |
+| `NeuralwattQuotaState`     | schema + type                      | `NeuralwattQuotaData` plus `{ available, ok, fetchedAt }`                                                       |
+| `NeuralwattQuota`          | remote                             | params `{}`; state = `NeuralwattQuotaState`'s fields; plain method `refreshQuota({})`                           |
+| `QUOTA_READ`               | `readonly string[]`                | ready-made read set for `useHeld(NeuralwattQuota, {}, QUOTA_READ)`                                              |
 
 Types the page gets from pi-roam rather than from this plugin: `ModelInfo`, `ModelsRefreshedAt`, `PromptCache`, `PromptCacheChange`, `ModelProviderInfo`, `ProviderId` from `@earendil-works/pi-roam/v1/providers`; `SessionId`, `EpochMs` from `@earendil-works/pi-roam/v1`; `AttemptId`, `FlowName`, `flowOf` from `@earendil-works/pi-roam/v1/auth`.
 
@@ -299,5 +303,5 @@ The web facet adds its own keys (the footer's lines, the make form, the status l
 - `test/energy.test.ts`: the tee — the SDK's branch is intact, the other branch sums `: energy` and `: cost`, malformed comments ignored, non-chat requests untouched, errors and aborts answer what was read.
 - `test/worker.test.ts`: `neuralwattProvider().streamSimple` through pi-ai's openai-completions code on a synthetic OpenAI SSE answer: the answer arrives whole and the turn's energy and billed cost are reported.
 - `test/server.test.ts`: on Pi Roam's real server (`testServer`, Neuralwatt's API stubbed at `globalThis.fetch`): the sign-in flow's prompt and the make adopting the key, the provider's `info` / `models` / `modelsRefreshedAt` / `authorize` / `refreshModels` / `setPromptCache`, a reader's view without Manage, the stored model definition, recording a session's energy (server and the session's own worker) and reading it back, refusal to a non-member and to another session's worker, the quota fetched while held and rate limited at `refreshQuota`.
-- `test/energy-footer.test.tsx` (page stand-ins): `EnergyFooter` on the real page host against stand-ins for `NeuralwattSessionEnergy` and `NeuralwattQuota`: the energy and cost text (`⚡ 12.3 kJ · $0.36`) and the quota text (subscription, credits, allowance; `payg` without one) live as the stand-in values change, the `⚠ overage` / `⚠ blocked` mark, nothing without a session or before the first recorded request, nothing from a refused hold while the other line still shows, a press calling `refreshQuota` (the page's recorded calls), and `formatEnergy` / `formatCost`.
+- `test/energy-footer.test.tsx` (page stand-ins): `EnergyFooter` on the real page host against stand-ins for `NeuralwattSessionEnergy` and `NeuralwattQuota`: the energy and cost text (`⚡ 3.4 Wh · $0.36`) and the quota text (subscription, credits, allowance; `payg` without one) live as the stand-in values change, the `⚠ overage` / `⚠ blocked` mark, nothing without a session or before the first recorded request, nothing from a refused hold while the other line still shows, a press calling `refreshQuota` (the page's recorded calls), and `formatEnergy` / `formatCost`.
 - `test/provider-page.test.tsx` (page stand-ins): the provider's Settings face at `/w/<pi>/t/<provider>/settings` on the real page host with the things, transcript, mentions, preferences, providers and auth built-in facets: its status line (live `signedIn` → `signInAgain`), its models row, its refresh time, Refresh models (calling `refreshModels`) and Sign in again with Manage; without Manage neither Refresh models nor Sign in again; and the make form's state ("Finish signing in first.") and its start of the kind's API-key sign-in through Auth's form.

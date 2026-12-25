@@ -1,4 +1,4 @@
-// The Neuralwatt line in the composer footer: the session's energy and billed cost (`⚡ 12.3 kJ · $0.36`) and the
+// The Neuralwatt line in the composer footer: the session's energy and billed cost (`⚡ 5.7 Wh · $0.36`) and the
 // account's quota (`pro · 28.0/33.0 kWh · $12.40`, the key's allowance beside them; a warning when in overage or
 // blocked). It is a part in the transcript's `footer` slot (`web.tsx`), drawn in the row below the composer's field
 // beside the model pickers and the figures. A session's energy comes from `NeuralwattSessionEnergy` (its worker's tick
@@ -18,15 +18,13 @@ import { messages } from "./messages.ts";
 const CHECKED: Intl.DateTimeFormatOptions = { timeStyle: "short" };
 
 /**
- * The energy in the largest unit that keeps it readable: mJ under a joule, J under a kilojoule, kJ under a megajoule,
- * MJ above (`12.3 kJ`), one decimal for J and kJ, hundredths for MJ and none for mJ; `0 J` for nothing.
+ * The energy only in Wh or mWh: mWh under a watt-hour, Wh from there (`5.7 Wh`), none for mWh and one decimal for
+ * Wh; `0 Wh` for nothing.
  */
-export function formatEnergy(joules: number): string {
-	if (!(joules > 0)) return "0 J";
-	if (joules < 1) return `${(joules * 1000).toFixed(0)} mJ`;
-	if (joules < 1000) return `${joules.toFixed(1)} J`;
-	if (joules < 1_000_000) return `${(joules / 1000).toFixed(1)} kJ`;
-	return `${(joules / 1_000_000).toFixed(2)} MJ`;
+export function formatEnergy(wh: number): string {
+	if (!(wh > 0)) return "0 Wh";
+	if (wh < 1) return `${(wh * 1000).toFixed(0)} mWh`;
+	return `${wh.toFixed(1)} Wh`;
 }
 
 /**
@@ -65,11 +63,11 @@ export function EnergyFooter({ where }: ComposerButtonProps) {
 	let energyNode: ReactNode = null;
 	if (session !== undefined && energy.kind === "ready") {
 		// Both read members are touched on every ready answer (a read member never used warns on the page).
-		const { energyJoules, costUsd } = energy.held.data;
-		if (energyJoules > 0 || costUsd > 0) {
+		const { energyWh, costUsd } = energy.held.data;
+		if (energyWh > 0 || costUsd > 0) {
 			energyNode = (
 				<span className={styles.energy} data-neuralwatt-energy="" title={t("energyLabel")}>
-					⚡ {formatEnergy(energyJoules)} · {formatCost(costUsd)}
+					⚡ {formatEnergy(energyWh)} · {formatCost(costUsd)}
 				</span>
 			);
 		}

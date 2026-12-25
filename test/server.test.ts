@@ -275,17 +275,17 @@ it("records a session's energy and billed cost, read back with the totals, refus
 	const totals = await asServer(async (ctx) => {
 		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
 		const first = await ref.record!(
-			{ energyJoules: 20.44, costUsd: 0.000028, cacheSavingsUsd: 0.000015, carbonGCo2eq: 0.00027 },
+			{ energyWh: 3.5, costUsd: 0.000028, cacheSavingsUsd: 0.000015, carbonGCo2eq: 0.00027 },
 			ctx,
 		);
 		const second = await ref.record!(
-			{ energyJoules: 1000, costUsd: 0.24, cacheSavingsUsd: 0.01, carbonGCo2eq: 0.5 },
+			{ energyWh: 1000, costUsd: 0.24, cacheSavingsUsd: 0.01, carbonGCo2eq: 0.5 },
 			ctx,
 		);
 		return { first, second };
 	});
 	assert.deepEqual(totals.first, {
-		energyJoules: 20.44,
+		energyWh: 3.5,
 		costUsd: 0.000028,
 		cacheSavingsUsd: 0.000015,
 		carbonGCo2eq: 0.00027,
@@ -295,18 +295,18 @@ it("records a session's energy and billed cost, read back with the totals, refus
 	const read: SessionEnergy = totals.second;
 	assert.equal(read.turns, 2);
 	assert.ok(Math.abs(read.costUsd - 0.240028) < 1e-9);
-	assert.ok(Math.abs(read.energyJoules - 1020.44) < 1e-9);
+	assert.ok(Math.abs(read.energyWh - 1003.5) < 1e-9);
 	// The session's own worker records on it too (the tick its worker holds).
 	const own = await t.host.root(
 		async (ctx) => {
 			const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
-			return ref.record!({ energyJoules: 0.5, costUsd: 0.0002, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+			return ref.record!({ energyWh: 0.5, costUsd: 0.0002, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
 		},
 		context,
 		{ principal: { kind: "worker", session: SESSION } },
 	);
 	assert.equal(own.turns, 3);
-	assert.ok(Math.abs(own.energyJoules - 1020.94) < 1e-9);
+	assert.ok(Math.abs(own.energyWh - 1004) < 1e-9);
 	// Read back live from a fresh hold.
 	const shown = await asServer(async (ctx) => {
 		const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
@@ -321,7 +321,7 @@ it("records a session's energy and billed cost, read back with the totals, refus
 		t.host.root(
 			async (ctx) => {
 				const ref = await ctx.get(NeuralwattSessionEnergy, { session: SESSION });
-				await ref.record!({ energyJoules: 1, costUsd: 1, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
+				await ref.record!({ energyWh: 1, costUsd: 1, cacheSavingsUsd: 0, carbonGCo2eq: 0 }, ctx);
 			},
 			context,
 			{ principal: { kind: "worker", session: ids.session("s2") } },

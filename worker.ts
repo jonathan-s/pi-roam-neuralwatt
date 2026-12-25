@@ -54,7 +54,7 @@ class TurnReporter implements EnergyReporter {
 		const record = this.#ref?.record;
 		if (record === undefined) return;
 		const values = {
-			energyJoules: turn.energyJoules,
+			energyWh: turn.energyWh,
 			costUsd: turn.costUsd,
 			cacheSavingsUsd: turn.cacheSavingsUsd,
 			carbonGCo2eq: turn.carbonGCo2eq,

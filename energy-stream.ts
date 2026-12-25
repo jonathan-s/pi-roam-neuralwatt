@@ -4,12 +4,13 @@
 
 import type { JsonValue } from "@earendil-works/pi-roam/v1";
 
-/** One streamed request's energy and billed cost, as the SSE comments reported them. */
+/** Joules in one watt-hour. */
+export const JOULES_PER_WH = 3600;
+
+/** One streamed request's energy and billed cost, as the SSE comments reported them (energy in Wh). */
 export type TurnEnergy = {
-	/** The `: energy` payloads' `energy_joules`, summed. */
-	readonly energyJoules: number;
-	/** Their `energy_kwh`, summed. */
-	readonly energyKwh: number;
+	/** The `: energy` payloads' `energy_joules` converted to Wh (1 Wh = 3600 J), summed. */
+	readonly energyWh: number;
 	/** Their `carbon_g_co2eq`, summed. */
 	readonly carbonGCo2eq: number;
 	/** The `: cost` payloads' `request_cost_usd` (billed, energy-derived), summed. */
@@ -26,8 +27,7 @@ export type TurnEnergy = {
 
 /** No energy reported yet (a stream that ended before its comments, or one that failed). */
 export const NO_ENERGY: TurnEnergy = {
-	energyJoules: 0,
-	energyKwh: 0,
+	energyWh: 0,
 	carbonGCo2eq: 0,
 	costUsd: 0,
 	cacheSavingsUsd: 0,
@@ -49,8 +49,7 @@ function applyLine(into: Mutable<TurnEnergy>, line: string): void {
 			const energy: unknown = JSON.parse(trimmed.slice(9));
 			if (typeof energy !== "object" || energy === null || Array.isArray(energy)) return;
 			const fields = energy as { readonly [key: string]: unknown };
-			into.energyJoules += numberOf(fields.energy_joules) ?? 0;
-			into.energyKwh += numberOf(fields.energy_kwh) ?? 0;
+			into.energyWh += (numberOf(fields.energy_joules) ?? 0) / JOULES_PER_WH;
 			into.carbonGCo2eq += numberOf(fields.carbon_g_co2eq) ?? 0;
 			into.energy = energy as JsonValue;
 		} catch {

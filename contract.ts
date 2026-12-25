@@ -60,8 +60,8 @@ export type NeuralwattProviderId = IdOf<typeof NeuralwattProvider>;
 
 /** One request's energy and billed cost, as the worker records them on its session after each stream. */
 export const TurnEnergyRecord = obj({
-	/** The request's energy in joules (`: energy` comments summed). */
-	energyJoules: num(),
+	/** The request's energy in watt-hours (`: energy`'s `energy_joules` / 3600, summed). */
+	energyWh: num(),
 	/** The request's billed cost in USD (`: cost`'s `request_cost_usd`). */
 	costUsd: num(),
 	/** What the prompt cache saved on the request, in USD (`: cost`'s `cache_savings_usd`). */
@@ -75,8 +75,8 @@ export type TurnEnergyRecord = Static<typeof TurnEnergyRecord>;
 
 /** The fields of a session's energy totals (see `SessionEnergy`). */
 const SessionEnergyState = {
-	/** The session's requests' energy, in joules. */
-	energyJoules: num(),
+	/** The session's requests' energy, in watt-hours (Wh). */
+	energyWh: num(),
 	/** Their billed cost, in USD. */
 	costUsd: num(),
 	/** What the prompt cache saved them, in USD. */
@@ -102,7 +102,7 @@ export type SessionEnergy = Static<typeof SessionEnergy>;
  * recorded request. Kept in a table: totals survive a worker restart and a page reload.
  */
 export const NeuralwattSessionEnergy = neuralwattPlugin.remote("session-energy", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -203,7 +203,7 @@ export const NeuralwattQuota = neuralwattPlugin.remote("quota", {
 });
 
 /** The state members the composer footer's energy line reads (`useHeld(NeuralwattSessionEnergy, { session }, ENERGY_READ)`). */
-export const ENERGY_READ = ["energyJoules", "costUsd"] as const;
+export const ENERGY_READ = ["energyWh", "costUsd"] as const;
 
 /** The state members the composer footer's quota line reads (`useHeld(NeuralwattQuota, {}, QUOTA_READ)`). */
 export const QUOTA_READ = ["available", "ok", "fetchedAt", "subscription", "creditsRemainingUsd", "allowance"] as const;

@@ -10,6 +10,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -36,6 +37,7 @@ import { ModelRows, modelRows } from "@earendil-works/pi-roam/v1/server/provider
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { fetchNeuralwattModels, fetchNeuralwattQuota, modelInfoOf, type NeuralwattModel, recordOf } from "./catalog.ts";
 import { NeuralwattQuotaData, SessionEnergy } from "./contract.ts";
+import { JOULES_PER_WH } from "./energy-stream.ts";
 import { messages } from "./messages.ts";
 import { neuralwattPlugin } from "./plugin.ts";
 
@@ -63,8 +65,8 @@ const Providers = neuralwattPlugin.table("providers", {
 	key: ["provider"],
 });
 
-/** Each session's energy and billed cost totals, summed over every recorded request. */
-const SessionEnergyTable = neuralwattPlugin.table("session-energy", {
+/** Each session's energy and billed cost totals, summed over every recorded request (version 1: energy in joules). */
+export const SessionEnergyTableV1 = neuralwattPlugin.table("session-energy", {
 	version: 1,
 	columns: {
 		session: SessionId,
@@ -77,6 +79,11 @@ const SessionEnergyTable = neuralwattPlugin.table("session-energy", {
 	},
 	key: ["session"],
 });
+
+/** Version 2: the energy column is `energyWh`, stored joules divided by 3600. */
+export const SessionEnergyTable = evolveTable(SessionEnergyTableV1, (t) =>
+	t.rename("energyJoules", "energyWh").rows((row) => ({ energyWh: row.energyWh / JOULES_PER_WH })),
+);
 
 /** A stored provider row. */
 type ProviderStored = {
@@ -102,7 +109,7 @@ export type NeuralwattProviderRow = Static<typeof ProviderRow>;
 /** What a recorded request adds to its session's totals. */
 const TurnArgs = obj({
 	session: SessionId,
-	energyJoules: num(),
+	energyWh: num(),
 	costUsd: num(),
 	cacheSavingsUsd: num(),
 	carbonGCo2eq: num(),
@@ -115,7 +122,7 @@ const TurnArgs = obj({
  * and the remotes admit them).
  */
 export const NeuralwattStore = neuralwattPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		/** Provider `provider`'s row (`one`) and every provider's row (`all`, by provider id). */
@@ -290,15 +297,15 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 			energy: self.queries(
 				energyTable,
 				{
-					map: ({ energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq, turns, lastAt }) => ({
-						energyJoules,
+					map: ({ energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq, turns, lastAt }) => ({
+						energyWh,
 						costUsd,
 						cacheSavingsUsd,
 						carbonGCo2eq,
 						turns,
 						lastAt,
 					}),
-					reads: ["energyJoules", "costUsd", "cacheSavingsUsd", "carbonGCo2eq", "turns", "lastAt"],
+					reads: ["energyWh", "costUsd", "cacheSavingsUsd", "carbonGCo2eq", "turns", "lastAt"],
 				},
 				{
 					// The key.
@@ -338,12 +345,12 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 				const found = (row?.catalog as readonly NeuralwattModel[] | undefined)?.find((one) => one.id === model);
 				return found ?? null;
 			},
-			record: ({ session, energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx) =>
+			record: ({ session, energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx) =>
 				self.tx(async (tx) => {
 					const before = await tx.get(energyTable, { session });
 					const next = {
 						session,
-						energyJoules: (before?.energyJoules ?? 0) + energyJoules,
+						energyWh: (before?.energyWh ?? 0) + energyWh,
 						costUsd: (before?.costUsd ?? 0) + costUsd,
 						cacheSavingsUsd: (before?.cacheSavingsUsd ?? 0) + cacheSavingsUsd,
 						carbonGCo2eq: (before?.carbonGCo2eq ?? 0) + carbonGCo2eq,
@@ -352,7 +359,7 @@ export function serveNeuralwattStore(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					tx.put(energyTable, next);
 					return {
-						energyJoules: next.energyJoules,
+						energyWh: next.energyWh,
 						costUsd: next.costUsd,
 						cacheSavingsUsd: next.cacheSavingsUsd,
 						carbonGCo2eq: next.carbonGCo2eq,

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { type Api, type Model, normalizeContext } from "@earendil-works/pi-roam/v1/worker";
 import { NEURALWATT_BASE_URL, NEURALWATT_PROVIDER_NAME, NEURALWATT_PROVIDER_TYPE } from "../contract.ts";
-import type { TurnEnergy } from "../energy-stream.ts";
+import { JOULES_PER_WH, type TurnEnergy } from "../energy-stream.ts";
 import { neuralwattProvider } from "../worker.ts";
 
 /** Neuralwatt's `glm-5.2` as the kind's `ModelDefinitions` gives it. */
@@ -86,7 +86,7 @@ it("streams through pi-ai's openai-completions code and reports the turn's energ
 	// The tee's other branch reported the request's energy and billed (energy-derived) cost.
 	await reported.promise;
 	assert.equal(turns.length, 1);
-	assert.equal(turns[0]?.energyJoules, 20.44);
+	assert.equal(turns[0]?.energyWh, 20.44 / JOULES_PER_WH);
 	assert.equal(turns[0]?.costUsd, 2.8e-5);
 	assert.equal(turns[0]?.cacheSavingsUsd, 1.5e-5);
 	assert.equal(turns[0]?.carbonGCo2eq, 0.0002726);

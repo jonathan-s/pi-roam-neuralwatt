@@ -40,7 +40,7 @@ const AT = ids.epochMs(1_787_000_000_000);
 
 /** A session with no recorded request yet. */
 const NO_ENERGY: SessionEnergy = {
-	energyJoules: 0,
+	energyWh: 0,
 	costUsd: 0,
 	cacheSavingsUsd: 0,
 	carbonGCo2eq: 0,
@@ -70,7 +70,7 @@ function energyStandIn(source: StandInValue<SessionEnergy>): StandIn {
 				(_params, _principal, _admitted, self) => {
 					const state = source.watch(self);
 					return {
-						energyJoules: self.derive([state], ([value]) => value.energyJoules),
+						energyWh: self.derive([state], ([value]) => value.energyWh),
 						costUsd: self.derive([state], ([value]) => value.costUsd),
 						cacheSavingsUsd: self.derive([state], ([value]) => value.cacheSavingsUsd),
 						carbonGCo2eq: self.derive([state], ([value]) => value.carbonGCo2eq),
@@ -131,7 +131,7 @@ afterEach(() => page.close(context));
 
 describe("the composer footer's Neuralwatt line", () => {
 	it("shows the session's energy and billed cost and the account's quota, live as they change", async () => {
-		energy.set({ ...NO_ENERGY, energyJoules: 12_300, costUsd: 0.36, turns: 2, lastAt: AT });
+		energy.set({ ...NO_ENERGY, energyWh: 3.42, costUsd: 0.36, turns: 2, lastAt: AT });
 		quota.set({
 			available: true,
 			ok: true,
@@ -155,7 +155,7 @@ describe("the composer footer's Neuralwatt line", () => {
 			},
 		});
 		page.render(<EnergyFooter {...props(session)} />);
-		await page.screen.findByText("⚡ 12.3 kJ · $0.36");
+		await page.screen.findByText("⚡ 3.4 Wh · $0.36");
 		await page.screen.findByText("pro · 28.0/33.0 kWh · $12.40 · $5.00/$20.00/month");
 		// The quota's tooltip says when the last check answered.
 		assert.match(
@@ -163,9 +163,9 @@ describe("the composer footer's Neuralwatt line", () => {
 			/Neuralwatt quota checked/,
 		);
 		// Live: the session's next request, and the account's quota as the server fetches it again.
-		energy.set({ ...energy.value, energyJoules: 20_000, costUsd: 0.61, turns: 3 });
+		energy.set({ ...energy.value, energyWh: 5.56, costUsd: 0.61, turns: 3 });
 		quota.set({ ...quota.value, subscription: null, creditsRemainingUsd: 9.5, allowance: null });
-		await page.screen.findByText("⚡ 20.0 kJ · $0.61");
+		await page.screen.findByText("⚡ 5.6 Wh · $0.61");
 		await page.screen.findByText("payg · $9.50");
 		assert.deepEqual(page.errors, []);
 	});
@@ -237,8 +237,8 @@ describe("the composer footer's Neuralwatt line", () => {
 		await page.screen.findByText("payg · $12.40");
 		assert.ok(document.querySelector("[data-neuralwatt-energy]") === null, "no energy line yet");
 		// The session's first request is recorded: the energy line shows.
-		energy.set({ ...NO_ENERGY, energyJoules: 20, costUsd: 0.004, turns: 1, lastAt: AT });
-		await page.screen.findByText("⚡ 20.0 J · $0.004");
+		energy.set({ ...NO_ENERGY, energyWh: 0.02, costUsd: 0.004, turns: 1, lastAt: AT });
+		await page.screen.findByText("⚡ 20 mWh · $0.004");
 		// The quota's provider is gone: its line goes at once.
 		quota.set({ ...NO_QUOTA });
 		await waitFor(() => assert.ok(document.querySelector("[data-neuralwatt-quota]") === null));
@@ -247,7 +247,7 @@ describe("the composer footer's Neuralwatt line", () => {
 
 	it("draws the rest when one hold is refused, and nothing from the refused one", async () => {
 		page.behavior.failHolds(NeuralwattSessionEnergy, "the host refused the hold");
-		energy.set({ ...NO_ENERGY, energyJoules: 12_300, costUsd: 0.36, turns: 1, lastAt: AT });
+		energy.set({ ...NO_ENERGY, energyWh: 3.42, costUsd: 0.36, turns: 1, lastAt: AT });
 		quota.set({
 			available: true,
 			ok: true,
@@ -282,12 +282,12 @@ describe("the composer footer's Neuralwatt line", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("formats energy in J, kJ, mJ and MJ, and dollars as the Neuralwatt extension does", () => {
-		assert.equal(formatEnergy(0), "0 J");
-		assert.equal(formatEnergy(0.5), "500 mJ");
-		assert.equal(formatEnergy(20), "20.0 J");
-		assert.equal(formatEnergy(12_300), "12.3 kJ");
-		assert.equal(formatEnergy(2_500_000), "2.50 MJ");
+	it("formats energy in Wh and mWh, and dollars as the Neuralwatt extension does", () => {
+		assert.equal(formatEnergy(0), "0 Wh");
+		assert.equal(formatEnergy(0.5), "500 mWh");
+		assert.equal(formatEnergy(0.02), "20 mWh");
+		assert.equal(formatEnergy(1.5), "1.5 Wh");
+		assert.equal(formatEnergy(20), "20.0 Wh");
 		assert.equal(formatCost(0), "$0");
 		assert.equal(formatCost(0.36), "$0.36");
 		assert.equal(formatCost(0.004), "$0.004");

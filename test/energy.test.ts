@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { readTurnEnergy, type TurnEnergy, withEnergyFetch } from "../energy-stream.ts";
+import { JOULES_PER_WH, readTurnEnergy, type TurnEnergy, withEnergyFetch } from "../energy-stream.ts";
 
 /** A response body sending `chunks` in order. */
 function bodyOf(chunks: readonly string[]): ReadableStream<Uint8Array> {
@@ -49,8 +49,7 @@ it("tees a chat completion: the caller's branch is intact, the other sums the en
 	await reported.promise;
 	assert.equal(seen.length, 1);
 	const turn = seen[0]!;
-	assert.equal(turn.energyJoules, 20.44);
-	assert.equal(turn.energyKwh, 5.679e-6);
+	assert.equal(turn.energyWh, 20.44 / JOULES_PER_WH);
 	assert.equal(turn.carbonGCo2eq, 0.0002726);
 	assert.equal(turn.costUsd, 2.8e-5);
 	assert.equal(turn.cacheSavingsUsd, 1.5e-5);
@@ -86,8 +85,7 @@ it("ignores malformed comments, sums several energy comments and reads a last li
 		': cost {"request_cost_usd":0.02,"cache_savings_usd":0.03}',
 	]);
 	const turn = await readTurnEnergy(body);
-	assert.equal(turn.energyJoules, 15.5);
-	assert.equal(turn.energyKwh, 0.001);
+	assert.ok(Math.abs(turn.energyWh - 15.5 / JOULES_PER_WH) < 1e-12);
 	assert.equal(turn.carbonGCo2eq, 1.5);
 	assert.equal(turn.costUsd, 0.03);
 	assert.equal(turn.cacheSavingsUsd, 0.03);
@@ -104,7 +102,7 @@ it("answers what it read when the stream errors, and ends at once when the reque
 		},
 	});
 	const turn = await readTurnEnergy(body);
-	assert.equal(turn.energyJoules, 7);
+	assert.equal(turn.energyWh, 7 / JOULES_PER_WH);
 	// An aborted request stops its tee reader: the stream is never closed by the test and the read still settles.
 	const controller = new AbortController();
 	controller.abort();
@@ -114,5 +112,5 @@ it("answers what it read when the stream errors, and ends at once when the reque
 		}),
 		controller.signal,
 	);
-	assert.deepEqual([aborted.energyJoules, aborted.costUsd], [0, 0]);
+	assert.deepEqual([aborted.energyWh, aborted.costUsd], [0, 0]);
 });

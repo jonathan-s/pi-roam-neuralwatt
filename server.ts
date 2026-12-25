@@ -68,7 +68,7 @@ const QUOTA_FRESH_MS = 2 * 60 * 1000;
 
 /** A session with no recorded request yet. */
 const NO_ENERGY: SessionEnergy = {
-	energyJoules: 0,
+	energyWh: 0,
 	costUsd: 0,
 	cacheSavingsUsd: 0,
 	carbonGCo2eq: 0,
@@ -185,14 +185,14 @@ function serveEnergy(host: FacetHost<PiRoamPrincipal>): void {
 			const row = self.liveQuery(store.energy.one, { session }, { first: 1 });
 			const totals = self.derive([row], ([{ rows }]) => rows[0] ?? NO_ENERGY);
 			return {
-				energyJoules: self.derive([totals], ([now]) => now.energyJoules),
+				energyWh: self.derive([totals], ([now]) => now.energyWh),
 				costUsd: self.derive([totals], ([now]) => now.costUsd),
 				cacheSavingsUsd: self.derive([totals], ([now]) => now.cacheSavingsUsd),
 				carbonGCo2eq: self.derive([totals], ([now]) => now.carbonGCo2eq),
 				turns: self.derive([totals], ([now]) => now.turns),
 				lastAt: self.derive([totals], ([now]) => now.lastAt),
-				record: ({ energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx) =>
-					store.record({ session, energyJoules, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx),
+				record: ({ energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx) =>
+					store.record({ session, energyWh, costUsd, cacheSavingsUsd, carbonGCo2eq }, ctx),
 			};
 		},
 		{ admit: admitEnergy },
